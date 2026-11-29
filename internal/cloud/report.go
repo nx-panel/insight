@@ -24,18 +24,21 @@ type ReportCountry struct {
 	CC           string    `json:"cc"`
 	From         int64     `json:"from"`
 	To           int64     `json:"to"`
-	Contributors string    `json:"contributors"` // "5-9" or "10+"
+	Contributors string    `json:"contributors"` // "1-4", "5-9" or "10+"
 	Findings     []Finding `json:"findings"`
 }
 
 // Finding is one coded finding; the admin web words each code in four
 // languages.
 type Finding struct {
-	Code       string  `json:"code"`
-	Severity   string  `json:"severity"`
-	ASN        uint32  `json:"asn"`
-	Org        string  `json:"org"`
-	Strategy   string  `json:"strategy"`
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	ASN      uint32 `json:"asn"`
+	Org      string `json:"org"`
+	Strategy string `json:"strategy"`
+	// NodeCC and NodeASN narrow a finding to the servers it holds for: a
+	// country, a hosting network, both, or neither for every destination.
+	NodeCC     string  `json:"node_cc"`
 	NodeASN    uint32  `json:"node_asn"`
 	Confidence float64 `json:"confidence"`
 }

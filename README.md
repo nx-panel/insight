@@ -55,9 +55,13 @@ the panel's feed, counts once it is read again, and a path too quiet to
 judge, or on a node not counting, counts as nothing. Nothing is recorded
 while Mode B is off, so the hour you turn it on in carries what was found
 from then; an hour with nothing found in it (Insight not running, or
-before an upgrade to this version) is sent as fine. NX publishes a report
-only from networks that at least five independent operators share; a
-panel without a licence receives outages and throttling only. Insight
+before an upgrade to this version) is sent as fine. NX's report says,
+per client network, which protocols are blocked, slow or working, and
+towards which servers when it holds only for some: a country, or a
+hosting network once at least two independent operators stand behind
+it. A report carries how many operators it pools as a range (`1-4`,
+`5-9`, `10+`), never counts; a panel without a licence receives outages
+and throttling only. Insight
 asks for a newer report when it starts and when you open the page,
 sending the time of the report it holds.
 

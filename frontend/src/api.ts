@@ -320,6 +320,8 @@ export interface CloudFinding {
   asn: number
   org: string
   strategy: string
+  // The servers' country a finding is narrowed to; absent or '' for all.
+  node_cc?: string
   node_asn: number
   confidence: number
 }

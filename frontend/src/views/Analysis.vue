@@ -166,11 +166,27 @@ function strategy(s: string) {
 // A report's own name for a network, or this install's when NX sent none.
 const nxOrg = (asn: number, org: string) => org || cloud.value?.orgs?.[String(asn)] || ''
 
+// nxDest words the servers a finding is narrowed to: a hosting network with
+// its short name, a country, both, or '' for every destination.
+function nxDest(f: CloudFinding) {
+  const host = f.node_asn ? asnTagged(f.node_asn, nxOrg(f.node_asn, '')) : ''
+  const country = f.node_cc ? countryName(f.node_cc) : ''
+  if (host && country) return t('cloud.dest.hostIn', { host, country })
+  if (host) return host
+  if (country) return t('cloud.dest.country', { country })
+  return ''
+}
+
 function nxSentence(f: CloudFinding) {
-  return t('cloud.finding.' + f.code, {
+  // Throttling with no strategy is the whole network, every protocol at once.
+  const code = f.code === 'throttled' && !f.strategy ? 'throttledAll' : f.code
+  const hosting = f.code === 'hosting_blocked'
+  const dest = hosting ? '' : nxDest(f)
+  return t((dest ? 'cloud.findingTo.' : 'cloud.finding.') + code, {
     asn: asnTagged(f.asn, nxOrg(f.asn, f.org)),
     strategy: strategy(f.strategy),
-    host: asnTagged(f.node_asn, nxOrg(f.node_asn, '')),
+    host: hosting ? nxDest(f) : asnTagged(f.node_asn, nxOrg(f.node_asn, '')),
+    dest,
   })
 }
 </script>

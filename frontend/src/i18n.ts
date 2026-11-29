@@ -275,9 +275,25 @@ const en = {
       strategy_degraded: '{strategy} works poorly for {asn}.',
       strategy_works: '{strategy} works well for {asn}.',
       throttled: '{asn}: {strategy} connects, but sessions are cut within seconds.',
+      throttledAll:
+        '{asn}: every protocol connects, but sessions are cut within seconds: the whole network is throttled.',
       hosting_blocked: 'Servers hosted at {host} are blocked for {asn}; other hosting works.',
       probing: '{strategy} is being probed: handshakes are replayed by censors.',
       all_clear: 'Nothing notable: the pooled paths work as usual.',
+    },
+    // A finding narrowed to the servers it holds for: {dest} is cloud.dest's.
+    findingTo: {
+      strategy_blocked:
+        '{strategy} is blocked from {asn} to {dest}, while other protocols work there.',
+      strategy_degraded: '{strategy} works poorly from {asn} to {dest}.',
+      strategy_works: '{strategy} works well from {asn} to {dest}.',
+      throttled: '{asn}: {strategy} to {dest} connects, but sessions are cut within seconds.',
+      throttledAll:
+        '{asn}: every protocol to {dest} connects, but sessions are cut within seconds.',
+    },
+    dest: {
+      country: 'servers in {country}',
+      hostIn: '{host} in {country}',
     },
     estimate:
       'These are estimates from pooled counts, not proof: check them against your own numbers.',
@@ -699,10 +715,24 @@ const fa: Messages = {
       strategy_degraded: '{strategy} برای {asn} ضعیف کار می‌کند.',
       strategy_works: '{strategy} برای {asn} خوب کار می‌کند.',
       throttled: '{asn}: {strategy} وصل می‌شود، اما جلسه‌ها در چند ثانیه قطع می‌شوند.',
+      throttledAll:
+        '{asn}: همهٔ پروتکل‌ها وصل می‌شوند، اما جلسه‌ها در چند ثانیه قطع می‌شوند: کل شبکه محدود شده است.',
       hosting_blocked:
         'سرورهای میزبانی‌شده در {host} برای {asn} مسدودند؛ میزبان‌های دیگر کار می‌کنند.',
       probing: '{strategy} پروب می‌شود: سانسورگر دست‌دهی‌ها را تکرار می‌کند.',
       all_clear: 'چیز قابل‌توجهی نیست: مسیرهای جمع‌شده طبق معمول کار می‌کنند.',
+    },
+    findingTo: {
+      strategy_blocked:
+        '{strategy} از {asn} به {dest} مسدود است، در حالی که پروتکل‌های دیگر آنجا کار می‌کنند.',
+      strategy_degraded: '{strategy} از {asn} به {dest} ضعیف کار می‌کند.',
+      strategy_works: '{strategy} از {asn} به {dest} خوب کار می‌کند.',
+      throttled: '{asn}: {strategy} به {dest} وصل می‌شود، اما جلسه‌ها در چند ثانیه قطع می‌شوند.',
+      throttledAll: '{asn}: همهٔ پروتکل‌ها به {dest} وصل می‌شوند، اما جلسه‌ها در چند ثانیه قطع می‌شوند.',
+    },
+    dest: {
+      country: 'سرورهای {country}',
+      hostIn: '{host} در {country}',
     },
     estimate: 'این‌ها برآورد از شمارش‌های جمع‌شده‌اند، نه اثبات: با عددهای خودتان بسنجید.',
     reportMoved: 'گزارش NX کنار تحلیل هوش مصنوعی نمایش داده می‌شود.',
@@ -1119,10 +1149,24 @@ const ru: Messages = {
       strategy_degraded: '{strategy} плохо работает для {asn}.',
       strategy_works: '{strategy} хорошо работает для {asn}.',
       throttled: '{asn}: {strategy} подключается, но сессии обрываются за секунды.',
+      throttledAll:
+        '{asn}: все протоколы подключаются, но сессии обрываются за секунды: замедлена вся сеть.',
       hosting_blocked:
         'Серверы на хостинге {host} заблокированы для {asn}; другой хостинг работает.',
       probing: '{strategy} зондируют: цензоры повторяют рукопожатия.',
       all_clear: 'Ничего заметного: объединённые пути работают как обычно.',
+    },
+    findingTo: {
+      strategy_blocked:
+        '{strategy} заблокирован из {asn} к {dest}, а другие протоколы там работают.',
+      strategy_degraded: '{strategy} плохо работает из {asn} к {dest}.',
+      strategy_works: '{strategy} хорошо работает из {asn} к {dest}.',
+      throttled: '{asn}: {strategy} к {dest} подключается, но сессии обрываются за секунды.',
+      throttledAll: '{asn}: все протоколы к {dest} подключаются, но сессии обрываются за секунды.',
+    },
+    dest: {
+      country: 'серверам ({country})',
+      hostIn: '{host} ({country})',
     },
     estimate:
       'Это оценки по объединённым счётчикам, а не доказательства: сверяйте их со своими цифрами.',
@@ -1527,9 +1571,21 @@ const zh: Messages = {
       strategy_degraded: '{strategy} 对 {asn} 效果较差。',
       strategy_works: '{strategy} 对 {asn} 运行良好。',
       throttled: '{asn}：{strategy} 能连接，但会话在几秒内被切断。',
+      throttledAll: '{asn}：所有协议都能连接，但会话在几秒内被切断：整个网络被限速。',
       hosting_blocked: '托管在 {host} 的服务器对 {asn} 被封锁；其他托管可用。',
       probing: '{strategy} 正被探测：审查者在重放握手。',
       all_clear: '无异常：汇集的路径照常运行。',
+    },
+    findingTo: {
+      strategy_blocked: '{strategy} 从 {asn} 到 {dest} 被封锁，而其他协议在那里仍可用。',
+      strategy_degraded: '{strategy} 从 {asn} 到 {dest} 效果较差。',
+      strategy_works: '{strategy} 从 {asn} 到 {dest} 运行良好。',
+      throttled: '{asn}：{strategy} 到 {dest} 能连接，但会话在几秒内被切断。',
+      throttledAll: '{asn}：所有协议到 {dest} 都能连接，但会话在几秒内被切断。',
+    },
+    dest: {
+      country: '{country}的服务器',
+      hostIn: '{country}的 {host}',
     },
     estimate: '这些是基于汇集计数的估计，而非证据：请与您自己的数据核对。',
     reportMoved: 'NX 报告显示在 AI 分析页面。',
