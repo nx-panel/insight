@@ -167,10 +167,13 @@ func (c *Cloud) checkReport(ctx context.Context) error {
 
 // Status is Mode B as the admin web shows it.
 type Status struct {
-	On          bool   `json:"on"`
-	URL         string `json:"url"`
-	Fingerprint string `json:"fingerprint"`
-	Registered  bool   `json:"registered"`
+	On  bool   `json:"on"`
+	URL string `json:"url"`
+	// Countries are the client countries this install shares, of Markets.
+	Countries   []string `json:"countries"`
+	Markets     []string `json:"markets"`
+	Fingerprint string   `json:"fingerprint"`
+	Registered  bool     `json:"registered"`
 	// Removing is a key the panel may still hold while Mode B is off: the
 	// Delete is retried each Tick until the panel takes it.
 	Removing bool      `json:"removing"`
@@ -190,7 +193,7 @@ type Batched struct {
 
 // Status reads Mode B's state.
 func (c *Cloud) Status(ctx context.Context) (Status, error) {
-	st := Status{On: c.On(ctx), URL: c.url(), Error: c.state(ctx, stateError)}
+	st := Status{On: c.On(ctx), URL: c.url(), Countries: c.Countries(ctx), Markets: Markets, Error: c.state(ctx, stateError)}
 	st.Removing = !st.On && c.state(ctx, stateRegistered) != ""
 	if s := c.state(ctx, stateKey); s != "" {
 		k, err := c.key(ctx)

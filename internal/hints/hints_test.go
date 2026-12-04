@@ -180,3 +180,50 @@ func TestClientPrefixBits(t *testing.T) {
 		}
 	}
 }
+
+// TestTheFeedPlacesThinPaths: a path Insight has no data of its own on
+// (a new node, a new inbound) takes its place from NX's feed for its
+// strategy; one with its own numbers keeps them; a network Insight does
+// not order gets nothing from the feed alone.
+func TestTheFeedPlacesThinPaths(t *testing.T) {
+	gdb, err := db.Open(config.Config{Driver: config.DriverSQLite, DSN: filepath.Join(t.TempDir(), "i.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 30, 0, 0, time.UTC)
+	hour := now.Truncate(time.Hour).Unix()
+	seed(t, gdb, hour, 1, "reality", 44244, 100, 60) // node 1's REALITY, own numbers: 0.6
+	seed(t, gdb, hour, 2, "ws", 44244, 3, 3)         // node 2's WS: too little to rank
+	h := &Hints{
+		DB: gdb, Now: func() time.Time { return now },
+		Prefixes: func(map[uint32]bool) map[uint32][]netip.Prefix {
+			return map[uint32][]netip.Prefix{44244: {netip.MustParsePrefix("5.160.0.0/16")}}
+		},
+		Prior: func(context.Context) map[uint32]map[string]float64 {
+			return map[uint32]map[string]float64{
+				44244: {"vless/-/reality/direct": 0.05, "trojan/ws/tls/cdn": 0.8},
+				58224: {"trojan/ws/tls/cdn": 0.8},
+			}
+		},
+		Strategies: func() map[uint]map[string]string {
+			return map[uint]map[string]string{
+				1: {"reality": "vless/-/reality/direct"},
+				2: {"ws": "trojan/ws/tls/cdn"},
+				3: {"reality2": "vless/-/reality/direct"},
+			}
+		},
+	}
+	doc, err := h.Compute(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Groups) != 1 {
+		t.Fatalf("groups = %+v", doc.Groups)
+	}
+	o := doc.Groups[0].Order
+	// Node 2 by the feed (0.8) ahead of node 1 by its own numbers (0.6, not
+	// the feed's 0.05); node 3, new, by the feed's 0.05 last.
+	if fmt.Sprint(o.Nodes) != "[2 1 3]" {
+		t.Fatalf("nodes = %v", o.Nodes)
+	}
+}

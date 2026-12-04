@@ -22,6 +22,7 @@ import {
 } from '../api'
 import { asnShort, asnTagged, countryName, num, when } from '../format'
 import NetName from '../components/NetName.vue'
+import NxFeed from '../components/NxFeed.vue'
 
 // The results of the two readings: the admin's own model (Mode A, set up on
 // the settings page) and NX's pooled report (Mode B, switched on the NX
@@ -337,6 +338,7 @@ function nxSentence(f: CloudFinding) {
                   </ul>
                 </section>
               </template>
+              <NxFeed />
             </template>
           </div>
         </TabPanel>

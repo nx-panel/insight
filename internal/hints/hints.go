@@ -85,6 +85,15 @@ type Hints struct {
 	Panel    func() Putter
 	State    State
 	Now      func() time.Time
+	// Prior, when set, is NX's strategies feed as scores per client ASN
+	// and strategy (cloud.Prior); Strategies each node's inbounds as
+	// strategies. Together they place a path Insight has too little data
+	// of its own on (none in the window, or below minAccepted): a new node
+	// or inbound starts where the pooled data puts its shape. Its own
+	// numbers always win once it has them; a path is only moved, never
+	// hidden.
+	Prior      func(ctx context.Context) map[uint32]map[string]float64
+	Strategies func() map[uint]map[string]string
 
 	mu       sync.Mutex
 	last     map[uint32]Group // what was pushed, per ASN
@@ -162,6 +171,7 @@ func (h *Hints) Compute(ctx context.Context) (Document, error) {
 		}
 		perASN[k.ASN][k.Node] = mergeTag(perASN[k.ASN][k.Node], scored{k.Inbound, -1})
 	}
+	h.addPrior(ctx, perASN)
 	h.mu.Lock()
 	last := h.last
 	h.mu.Unlock()
@@ -221,6 +231,44 @@ func (h *Hints) Compute(ctx context.Context) (Document, error) {
 		doc.Groups = append(doc.Groups, g)
 	}
 	return doc, nil
+}
+
+// addPrior places the thin paths of each network Insight already orders by
+// what the feed says of their strategy. A path with a score of its own —
+// enough traffic, or read degraded — keeps it.
+func (h *Hints) addPrior(ctx context.Context, perASN map[uint32]map[uint][]scored) {
+	if h.Prior == nil || h.Strategies == nil {
+		return
+	}
+	prior := h.Prior(ctx)
+	if len(prior) == 0 {
+		return
+	}
+	strategies := h.Strategies()
+	for asn, nodes := range perASN {
+		p := prior[asn]
+		if len(p) == 0 {
+			continue
+		}
+		for node, tags := range strategies {
+			for tag, strategy := range tags {
+				score, ok := p[strategy]
+				if !ok || hasTag(nodes[node], tag) {
+					continue
+				}
+				nodes[node] = append(nodes[node], scored{tag, score})
+			}
+		}
+	}
+}
+
+func hasTag(list []scored, tag string) bool {
+	for _, s := range list {
+		if s.tag == tag {
+			return true
+		}
+	}
+	return false
 }
 
 func mergeTag(list []scored, s scored) []scored {

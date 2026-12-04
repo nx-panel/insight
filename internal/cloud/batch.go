@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -98,7 +99,8 @@ type globalKey struct {
 // verdict is the strongest any evaluation in the hour found (Mark,
 // marks.go, nodesBlocked): its relay's tunnel down, its network in an
 // outage, its node's address blocked, its path degraded, in that order.
-func build(ctx context.Context, src Sources, hour int64) (Batch, int, error) {
+// Only clients of a country in keep are sent.
+func build(ctx context.Context, src Sources, hour int64, keep []string) (Batch, int, error) {
 	b := Batch{V: 1, Hour: hour, Insight: src.Version, Cells: []Cell{}}
 	var rows []model.PathHour
 	tx := src.DB.WithContext(ctx)
@@ -142,7 +144,7 @@ func build(ctx context.Context, src Sources, hour int64) (Batch, int, error) {
 	cells := map[globalKey]*Cell{}
 	for _, r := range rows {
 		sh, ok := shapes[r.NodeID][r.Inbound]
-		if !ok || r.Country == "" {
+		if !ok || r.Country == "" || !slices.Contains(keep, r.Country) {
 			continue
 		}
 		verdict := VerdictOK

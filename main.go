@@ -199,7 +199,7 @@ func run() error {
 			}
 		}
 	}()
-	in, det, _ := pipeline(gdb, net, client, send)
+	in, det, hint := pipeline(gdb, net, client, send)
 	// The tunnels behind the relays: a tunnel with no link speaks for
 	// its relay's paths.
 	tw := &tunnels.Watcher{DB: gdb, Send: send, Panel: func() tunnels.Getter {
@@ -225,6 +225,19 @@ func run() error {
 			}
 			return &panel.Client{Base: c.Panel.URL, Token: c.Token}
 		},
+	}
+	// NX's strategies feed places the paths Insight has too little data of
+	// its own on; nothing while Mode B is off.
+	hint.Prior = nx.Prior
+	hint.Strategies = func() map[uint]map[string]string {
+		out := map[uint]map[string]string{}
+		for node, inbounds := range in.Shapes() {
+			out[node] = map[string]string{}
+			for tag, sh := range inbounds {
+				out[node][tag] = cloud.StrategyOf(sh.Type, sh.Transport, sh.Security, sh.Fronted)
+			}
+		}
+		return out
 	}
 	flushed := in.AfterFlush
 	in.AfterFlush = func(ctx context.Context) {

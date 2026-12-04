@@ -6,7 +6,7 @@ import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import { useToast } from 'primevue/usetoast'
 import { api, type CloudCell, type CloudState } from '../api'
-import { num, when } from '../format'
+import { countryName, num, when } from '../format'
 import NetName from '../components/NetName.vue'
 
 // Mode B (internal/cloud): the switch and what went out; NX's report is on
@@ -65,6 +65,23 @@ async function show(hour: number) {
   }
 }
 
+async function setCountries(countries: string[]) {
+  if (!countries.length) return
+  busy.value = true
+  try {
+    state.value = await api.setCloudCountries(countries)
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+const countries = computed({
+  get: () => state.value?.countries ?? [],
+  set: (v: string[]) => void setCountries(v),
+})
+
 const on = computed({
   get: () => state.value?.on ?? false,
   set: (v: boolean) => void setOn(v),
@@ -100,6 +117,17 @@ const shape = (c: { proto: string; transport: string; security: string; front: s
         :disabled="busy"
       />
       <small class="muted">{{ t('cloud.offHint') }}</small>
+      <h3>{{ t('cloud.countries') }}</h3>
+      <SelectButton
+        v-model="countries"
+        :options="state.markets.map((cc) => ({ label: countryName(cc), value: cc }))"
+        option-label="label"
+        option-value="value"
+        multiple
+        :allow-empty="false"
+        :disabled="busy"
+      />
+      <small class="muted">{{ t('cloud.countriesHint') }}</small>
       <p v-if="state.fingerprint || state.removing">
         <template v-if="state.fingerprint"
           >{{ t('cloud.key') }}: <span class="mono ltr">{{ state.fingerprint }}</span> ·

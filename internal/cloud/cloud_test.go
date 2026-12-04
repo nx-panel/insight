@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,7 +196,7 @@ func with(want map[string]string, kv ...string) map[string]string {
 // checkVerdicts builds hour and compares its verdicts, cell by cell.
 func checkVerdicts(t *testing.T, src Sources, step string, want map[string]string) {
 	t.Helper()
-	b, _, err := build(t.Context(), src, hour)
+	b, _, err := build(t.Context(), src, hour, Markets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +282,7 @@ func TestATunnelCountsOnceThisRunJudgedIt(t *testing.T) {
 func TestALateBuildReadsWhatAnEarlyOneWould(t *testing.T) {
 	c, _, _, now := setup(t)
 	ctx := t.Context()
-	early, _, err := build(ctx, c.Sources, hour)
+	early, _, err := build(ctx, c.Sources, hour, Markets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,14 +517,36 @@ type fakeCloud struct {
 	report   string
 	reported int64
 	asked    []int64
+	// The feeds: payloads to sign, a free install's refusal, what was asked.
+	disruption, strategies string
+	freeOnly               bool
+	etags                  []string
 }
 
 func (f *fakeCloud) handler(t *testing.T) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/v1/feed/disruption" {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.etags = append(f.etags, r.Header.Get("If-None-Match"))
+			if f.disruption == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			etag := fmt.Sprintf("%q", fmt.Sprint(len(f.disruption)))
+			if r.Header.Get("If-None-Match") == etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("ETag", etag)
+			s := ed25519.Sign(f.feed, append([]byte(FeedContext), f.disruption...))
+			_ = json.NewEncoder(w).Encode(map[string]string{"payload": f.disruption, "sig": base64.StdEncoding.EncodeToString(s)})
+			return
+		}
 		pub, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-NX-Key"))
 		sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-NX-Signature"))
-		ctxs := map[string]string{"/v1/batch": BatchContext, "/v1/report": ReportRequestContext}
+		ctxs := map[string]string{"/v1/batch": BatchContext, "/v1/report": ReportRequestContext, "/v1/feed/strategies": FeedRequestContext}
 		if len(pub) != 32 || !ed25519.Verify(pub, append([]byte(ctxs[r.URL.Path]), body...), sig) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -551,6 +574,23 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 				f.mu.Lock()
 			}
 			w.WriteHeader(http.StatusAccepted)
+		case "/v1/feed/strategies":
+			if f.freeOnly {
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "licensed_only"})
+				return
+			}
+			var req struct {
+				Ts   int64
+				ETag string
+			}
+			_ = json.Unmarshal(body, &req)
+			if f.strategies == "" || req.ETag == "s1" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"new": false, "etag": req.ETag})
+				return
+			}
+			s := ed25519.Sign(f.feed, append([]byte(FeedContext), f.strategies...))
+			_ = json.NewEncoder(w).Encode(map[string]any{"new": true, "etag": "s1", "payload": f.strategies, "sig": base64.StdEncoding.EncodeToString(s)})
 		case "/v1/report":
 			var req struct{ Since, Ts int64 }
 			_ = json.Unmarshal(body, &req)
@@ -1276,7 +1316,7 @@ func TestRegionsAlikeUpToTheClipAreOneCell(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b, _, err := build(t.Context(), src, hour)
+	b, _, err := build(t.Context(), src, hour, Markets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1292,5 +1332,166 @@ func TestRegionsAlikeUpToTheClipAreOneCell(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d cells for the clipped region, want 1", n)
+	}
+}
+
+// TestOnlyTheChosenCountriesAreSent: a client outside the markets is never
+// sent; the admin's choice narrows the markets, the batches not sent yet
+// with it, and a batch left with nothing is dropped.
+func TestOnlyTheChosenCountriesAreSent(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	abroad := func(h int64, cc string, asn uint32) {
+		t.Helper()
+		if err := c.DB.Create(&model.PathHour{Hour: h, PathCell: model.PathCell{NodeID: 2, Inbound: "vless-reality-sni-www.example.com", ClientASN: asn, Country: cc, Network: "tcp"}, PathCounters: model.PathCounters{Accepted: 5, Authed: 5}}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	abroad(hour, "DE", 24940)
+	abroad(hour, "US", 398324)
+	abroad(hour, "RU", 12389)
+	if got := c.Countries(ctx); !slices.Equal(got, Markets) {
+		t.Fatalf("countries before a choice = %v", got)
+	}
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Unix(hour+3600+7*60, 0)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.batches) != 1 {
+		t.Fatalf("sent %d batches", len(fc.batches))
+	}
+	ccs := map[string]int{}
+	for _, x := range fc.batches[0].Cells {
+		ccs[x.CC]++
+	}
+	if ccs["DE"] != 0 || ccs["US"] != 0 || ccs["RU"] != 1 || ccs["IR"] != 7 {
+		t.Fatalf("countries sent = %v", ccs)
+	}
+
+	// Refused: none, or one outside the markets.
+	for _, bad := range [][]string{nil, {}, {"DE"}, {"IR", "TR"}} {
+		if err := c.SetCountries(ctx, bad); !errors.Is(err, ErrCountries) {
+			t.Errorf("SetCountries(%v) = %v", bad, err)
+		}
+	}
+
+	// Two hours wait unsent (the cloud refuses for now): one with IR and RU,
+	// one with RU only. Choosing IR narrows the first and drops the second.
+	fc.status = 503
+	abroad(hour+3600, "IR", 197207)
+	abroad(hour+3600, "RU", 12389)
+	abroad(hour+7200, "RU", 12389)
+	*now = time.Unix(hour+3*3600+7*60, 0)
+	_ = c.Tick(ctx)
+	var waiting []Outbox
+	c.DB.Where("sent_at = 0").Order("hour").Find(&waiting)
+	if len(waiting) != 2 || waiting[0].Cells != 2 || waiting[1].Cells != 1 {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	if err := c.SetCountries(ctx, []string{" ir"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Countries(ctx); !slices.Equal(got, []string{"IR"}) {
+		t.Fatalf("countries = %v", got)
+	}
+	waiting = nil
+	c.DB.Where("sent_at = 0").Order("hour").Find(&waiting)
+	if len(waiting) != 1 || waiting[0].Hour != hour+3600 || waiting[0].Cells != 1 {
+		t.Fatalf("after the choice, waiting = %+v", waiting)
+	}
+	b, err := c.Sent(ctx, hour+3600)
+	if err != nil || len(b.Cells) != 1 || b.Cells[0].CC != "IR" {
+		t.Fatalf("the narrowed batch = %+v, %v", b, err)
+	}
+	st, _ := c.Status(ctx)
+	if !slices.Equal(st.Countries, []string{"IR"}) || !slices.Equal(st.Markets, Markets) {
+		t.Fatalf("status countries = %v of %v", st.Countries, st.Markets)
+	}
+
+	// From now on only IR is built; the choice is kept in Markets' order.
+	fc.status = 0
+	abroad(hour+3*3600, "RU", 12389)
+	abroad(hour+3*3600, "IR", 197207)
+	*now = time.Unix(hour+4*3600+7*60, 0)
+	_ = c.Tick(ctx)
+	last := fc.batches[len(fc.batches)-1]
+	if last.Hour != hour+3*3600 || len(last.Cells) != 1 || last.Cells[0].CC != "IR" {
+		t.Fatalf("the next hour went out as %+v", last)
+	}
+	if err := c.SetCountries(ctx, []string{"CN", "IR"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Countries(ctx); !slices.Equal(got, []string{"IR", "CN"}) {
+		t.Fatalf("countries = %v", got)
+	}
+}
+
+// TestTheFeedsAreReadVerifiedAndBecomeAPrior: with Mode B on, Insight asks
+// for both feeds every FeedEvery, keeps what verifies, asks with the ETag
+// it holds, turns the strategies into an order prior, and a free install
+// is told the strategies are for licensed panels; off drops them.
+func TestTheFeedsAreReadVerifiedAndBecomeAPrior(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	fc.disruption = `{"v":1,"kind":"disruption","hour":3600,"generated_at":4800,"countries":[{"cc":"IR","networks":[{"asn":197207,"region":"Tehran","status":"outage","confidence":0.8,"contributors":"5-9"}]}]}`
+	fc.strategies = `{"v":1,"kind":"strategies","day":0,"generated_at":4800,"countries":[{"cc":"IR","cells":[` +
+		`{"asn":197207,"region":"Tehran","strategy":"vless/-/reality/direct","status":"works","confidence":0.9,"success":96,"contributors":"5-9"},` +
+		`{"asn":197207,"region":"Isfahan","strategy":"vless/-/reality/direct","status":"blocked","confidence":0.9,"success":10,"contributors":"5-9"},` +
+		`{"asn":197207,"region":"Tehran","strategy":"trojan/ws/tls/cdn","status":"works","confidence":0.7,"success":90,"contributors":"5-9"}]}]}`
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Unix(hour+3600+7*60, 0)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f := c.Feeds(ctx)
+	if f.Error != "" || f.Disruption == nil || f.Disruption.Countries[0].Networks[0].Status != "outage" || f.Strategies == nil || len(f.Strategies.Countries[0].Cells) != 3 {
+		t.Fatalf("feeds = %+v", f)
+	}
+	prior := c.Prior(ctx)
+	if prior[197207]["vless/-/reality/direct"] != PriorScore("blocked") || prior[197207]["trojan/ws/tls/cdn"] != PriorScore("works") {
+		t.Fatalf("prior = %v", prior)
+	}
+	if got := StrategyOf("VLESS", "", "reality", false); got != "vless/-/reality/direct" {
+		t.Fatalf("StrategyOf = %q", got)
+	}
+	// Not again within FeedEvery; then with the ETag held, unchanged.
+	_ = c.Tick(ctx)
+	if len(fc.etags) != 1 {
+		t.Fatalf("asked %d times", len(fc.etags))
+	}
+	*now = now.Add(FeedEvery)
+	_ = c.Tick(ctx)
+	if len(fc.etags) != 2 || fc.etags[1] == "" {
+		t.Fatalf("etags = %q", fc.etags)
+	}
+	// A feed that does not verify is kept out.
+	fc.disruption = strings.Replace(fc.disruption, "outage", "ok", 1)
+	key := fc.feed
+	_, fc.feed, _ = ed25519.GenerateKey(rand.Reader)
+	*now = now.Add(FeedEvery)
+	_ = c.Tick(ctx)
+	if f := c.Feeds(ctx); !strings.Contains(f.Error, "does not verify") || f.Disruption.Countries[0].Networks[0].Status != "outage" {
+		t.Fatalf("after a bad signature: %+v", f)
+	}
+	fc.feed = key
+	// A free install: the strategies go, and it is told why.
+	fc.freeOnly = true
+	*now = now.Add(FeedEvery)
+	_ = c.Tick(ctx)
+	if f := c.Feeds(ctx); !f.LicensedOnly || f.Strategies != nil || c.Prior(ctx) != nil {
+		t.Fatalf("free: %+v", f)
+	}
+	if err := c.SetOn(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if f := c.Feeds(ctx); f.Disruption != nil {
+		t.Fatal("the feeds outlived Mode B")
 	}
 }
