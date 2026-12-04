@@ -1,12 +1,18 @@
 package web
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nx-panel/insight/internal/cloud"
+	"github.com/nx-panel/insight/internal/model"
 	"github.com/nx-panel/insight/internal/netinfo"
 )
 
@@ -62,5 +68,44 @@ func TestTheSharedCountriesAreChosenOnThePage(t *testing.T) {
 	}
 	if e.call("GET", "/api/cloud", nil, &v); !slices.Equal(v.Countries, []string{"IR", "RU"}) {
 		t.Fatalf("after the refusals: %+v", v)
+	}
+}
+
+// TestTheFeedIsReadForThisPanelsNetworks: the page gets NX's feeds for
+// the panel's own client networks only, with the working strategies it
+// has no inbound for.
+func TestTheFeedIsReadForThisPanelsNetworks(t *testing.T) {
+	nx := &cloud.Cloud{URL: "http://127.0.0.1:1"}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	nx.SetFeedKey(pub)
+	e := newEnvFull(t, nil, nx)
+	e.call("POST", "/api/login", map[string]string{"username": "admin", "password": "admin-secret-1"}, nil)
+	put := func(key, payload string) {
+		sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, append([]byte(cloud.FeedContext), payload...)))
+		raw, _ := json.Marshal(map[string]string{"payload": payload, "sig": sig, "etag": "x"})
+		if err := model.PutState(e.db, key, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("cloud_feed_disruption", `{"v":1,"kind":"disruption","hour":7200,"countries":[{"cc":"IR","networks":[{"asn":44244,"region":"Tehran","status":"ok","confidence":1,"contributors":"5-9"},{"asn":58224,"region":"","status":"outage","confidence":1,"contributors":"5-9"}]}]}`)
+	put("cloud_feed_strategies", `{"v":1,"kind":"strategies","day":0,"countries":[{"cc":"IR","cells":[{"asn":44244,"region":"Tehran","strategy":"trojan/ws/tls/cdn","status":"works","confidence":1,"success":95,"contributors":"5-9"}]}]}`)
+	hour := time.Now().Truncate(time.Hour).Unix()
+	if err := e.db.Create(&model.PathHour{Hour: hour, PathCell: model.PathCell{NodeID: 1, Inbound: "x", ClientASN: 44244, Country: "IR", Network: "tcp"}, PathCounters: model.PathCounters{Accepted: 10}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Hour     int64 `json:"hour"`
+		Networks []struct {
+			ASN        uint32           `json:"asn"`
+			Disruption []map[string]any `json:"disruption"`
+			Strategies []map[string]any `json:"strategies"`
+			Lacking    []string         `json:"lacking"`
+		} `json:"networks"`
+	}
+	if code := e.call("GET", "/api/cloud/feed", nil, &v); code != http.StatusOK {
+		t.Fatalf("feed = %d", code)
+	}
+	if v.Hour != 7200 || len(v.Networks) != 1 || v.Networks[0].ASN != 44244 || len(v.Networks[0].Disruption) != 1 || len(v.Networks[0].Strategies) != 1 || !slices.Equal(v.Networks[0].Lacking, []string{"trojan/ws/tls/cdn"}) {
+		t.Fatalf("feed = %+v", v)
 	}
 }

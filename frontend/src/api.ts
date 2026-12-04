@@ -339,6 +339,43 @@ export interface CloudReport {
   }[]
 }
 
+export interface FeedInbound {
+  node: number
+  name: string
+  tag: string
+}
+export interface FeedNetwork {
+  asn: number
+  org: string
+  accepted: number
+  disruption: {
+    asn: number
+    region: string
+    status: 'ok' | 'degraded' | 'outage'
+    confidence: number
+    contributors: string
+  }[]
+  strategies: {
+    asn: number
+    region: string
+    strategy: string
+    status: 'works' | 'degraded' | 'blocked'
+    confidence: number
+    success: number
+    contributors: string
+    inbounds: FeedInbound[]
+  }[]
+  lacking: string[]
+}
+export interface CloudFeed {
+  checkedAt: number
+  error?: string
+  licensedOnly: boolean
+  hour: number
+  day: number
+  networks: FeedNetwork[]
+}
+
 export interface CloudState {
   on: boolean
   url: string
@@ -424,6 +461,7 @@ export const api = {
   setCloudCountries: (countries: string[]) => call<CloudState>('PUT', '/cloud', { countries }),
   cloudBatch: (hour: number) => call<{ cells: CloudCell[] }>('GET', `/cloud/batches/${hour}`),
   cloudReport: () => call<CloudState>('POST', '/cloud/report'),
+  cloudFeed: () => call<CloudFeed>('GET', '/cloud/feed'),
   settings: () => call<Settings>('GET', '/settings'),
   saveSettings: (s: SettingsInput) => call<Settings>('PUT', '/settings', s),
   resetSettings: () => call<Settings>('DELETE', '/settings'),

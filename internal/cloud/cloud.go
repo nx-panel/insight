@@ -369,7 +369,9 @@ func (c *Cloud) SetOn(ctx context.Context, on bool) error {
 		seed := c.state(ctx, stateKey)
 		_, damaged := seedOf(seed)
 		err := c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			for _, k := range []string{stateOn, stateBuilt} {
+			// The feeds go with the consent: off is no contact with NX, and
+			// no order hint leans on what NX said before.
+			for _, k := range []string{stateOn, stateBuilt, stateFeedDisruption, stateFeedStrategies, stateFeedChecked, stateFeedErr} {
 				if err := model.PutState(tx, k, ""); err != nil {
 					return err
 				}
@@ -588,7 +590,11 @@ func (c *Cloud) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-	return c.send(ctx, now)
+	if err := c.send(ctx, now); err != nil {
+		return err
+	}
+	c.checkFeeds(ctx, now)
+	return nil
 }
 
 // build makes the batches of the hours closed since the last one built.

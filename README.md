@@ -68,6 +68,21 @@ and throttling only. Insight
 asks for a newer report when it starts and when you open the page,
 sending the time of the report it holds.
 
+Beside the report, NX publishes two feeds of counts, signed with the same
+key: each operator's reading counts once, and a cell is published only
+where at least five independent operators see it. Every hour, how each
+client network and region fared in the hour just closed (fine, degraded,
+outage); every day, for licensed panels only, how each protocol shape
+fared from each network and region the day before (works, degraded,
+blocked, with its median success). While Mode B is on, Insight asks for
+them every half hour (the hourly one with its ETag), and the analysis
+page's NX tab shows them for your own users' networks, beside your
+inbounds of each shape and the working shapes none of them has. A node or
+inbound Insight has too little traffic of its own on for a network is
+placed in the subscription order by what the daily feed says of its
+shape; its own numbers replace that once it has them. Turning Mode B off
+drops the feeds held.
+
 With a metrics token set at install or on the settings page, `/metrics` under the admin path feeds
 your own Prometheus, per node, inbound and client network (AS number and
 name), and the panel repository's `monitoring/` has the Grafana dashboard
