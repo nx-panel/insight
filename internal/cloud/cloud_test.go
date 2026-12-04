@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,7 +196,7 @@ func with(want map[string]string, kv ...string) map[string]string {
 // checkVerdicts builds hour and compares its verdicts, cell by cell.
 func checkVerdicts(t *testing.T, src Sources, step string, want map[string]string) {
 	t.Helper()
-	b, _, err := build(t.Context(), src, hour)
+	b, _, err := build(t.Context(), src, hour, Markets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +282,7 @@ func TestATunnelCountsOnceThisRunJudgedIt(t *testing.T) {
 func TestALateBuildReadsWhatAnEarlyOneWould(t *testing.T) {
 	c, _, _, now := setup(t)
 	ctx := t.Context()
-	early, _, err := build(ctx, c.Sources, hour)
+	early, _, err := build(ctx, c.Sources, hour, Markets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1276,7 +1277,7 @@ func TestRegionsAlikeUpToTheClipAreOneCell(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b, _, err := build(t.Context(), src, hour)
+	b, _, err := build(t.Context(), src, hour, Markets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1292,5 +1293,100 @@ func TestRegionsAlikeUpToTheClipAreOneCell(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d cells for the clipped region, want 1", n)
+	}
+}
+
+// TestOnlyTheChosenCountriesAreSent: a client outside the markets is never
+// sent; the admin's choice narrows the markets, the batches not sent yet
+// with it, and a batch left with nothing is dropped.
+func TestOnlyTheChosenCountriesAreSent(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	abroad := func(h int64, cc string, asn uint32) {
+		t.Helper()
+		if err := c.DB.Create(&model.PathHour{Hour: h, PathCell: model.PathCell{NodeID: 2, Inbound: "vless-reality-sni-www.example.com", ClientASN: asn, Country: cc, Network: "tcp"}, PathCounters: model.PathCounters{Accepted: 5, Authed: 5}}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	abroad(hour, "DE", 24940)
+	abroad(hour, "US", 398324)
+	abroad(hour, "RU", 12389)
+	if got := c.Countries(ctx); !slices.Equal(got, Markets) {
+		t.Fatalf("countries before a choice = %v", got)
+	}
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Unix(hour+3600+7*60, 0)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.batches) != 1 {
+		t.Fatalf("sent %d batches", len(fc.batches))
+	}
+	ccs := map[string]int{}
+	for _, x := range fc.batches[0].Cells {
+		ccs[x.CC]++
+	}
+	if ccs["DE"] != 0 || ccs["US"] != 0 || ccs["RU"] != 1 || ccs["IR"] != 7 {
+		t.Fatalf("countries sent = %v", ccs)
+	}
+
+	// Refused: none, or one outside the markets.
+	for _, bad := range [][]string{nil, {}, {"DE"}, {"IR", "TR"}} {
+		if err := c.SetCountries(ctx, bad); !errors.Is(err, ErrCountries) {
+			t.Errorf("SetCountries(%v) = %v", bad, err)
+		}
+	}
+
+	// Two hours wait unsent (the cloud refuses for now): one with IR and RU,
+	// one with RU only. Choosing IR narrows the first and drops the second.
+	fc.status = 503
+	abroad(hour+3600, "IR", 197207)
+	abroad(hour+3600, "RU", 12389)
+	abroad(hour+7200, "RU", 12389)
+	*now = time.Unix(hour+3*3600+7*60, 0)
+	_ = c.Tick(ctx)
+	var waiting []Outbox
+	c.DB.Where("sent_at = 0").Order("hour").Find(&waiting)
+	if len(waiting) != 2 || waiting[0].Cells != 2 || waiting[1].Cells != 1 {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	if err := c.SetCountries(ctx, []string{" ir"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Countries(ctx); !slices.Equal(got, []string{"IR"}) {
+		t.Fatalf("countries = %v", got)
+	}
+	waiting = nil
+	c.DB.Where("sent_at = 0").Order("hour").Find(&waiting)
+	if len(waiting) != 1 || waiting[0].Hour != hour+3600 || waiting[0].Cells != 1 {
+		t.Fatalf("after the choice, waiting = %+v", waiting)
+	}
+	b, err := c.Sent(ctx, hour+3600)
+	if err != nil || len(b.Cells) != 1 || b.Cells[0].CC != "IR" {
+		t.Fatalf("the narrowed batch = %+v, %v", b, err)
+	}
+	st, _ := c.Status(ctx)
+	if !slices.Equal(st.Countries, []string{"IR"}) || !slices.Equal(st.Markets, Markets) {
+		t.Fatalf("status countries = %v of %v", st.Countries, st.Markets)
+	}
+
+	// From now on only IR is built; the choice is kept in Markets' order.
+	fc.status = 0
+	abroad(hour+3*3600, "RU", 12389)
+	abroad(hour+3*3600, "IR", 197207)
+	*now = time.Unix(hour+4*3600+7*60, 0)
+	_ = c.Tick(ctx)
+	last := fc.batches[len(fc.batches)-1]
+	if last.Hour != hour+3*3600 || len(last.Cells) != 1 || last.Cells[0].CC != "IR" {
+		t.Fatalf("the next hour went out as %+v", last)
+	}
+	if err := c.SetCountries(ctx, []string{"CN", "IR"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Countries(ctx); !slices.Equal(got, []string{"IR", "CN"}) {
+		t.Fatalf("countries = %v", got)
 	}
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -82,22 +83,38 @@ func (s *Server) handleCloudGet(w http.ResponseWriter, r *http.Request, _ model.
 	writeJSON(w, http.StatusOK, v)
 }
 
-// handleCloudPut is PUT /api/cloud {on}. A panel that cannot be reached
-// leaves Mode B on with the key waiting to be registered; the answer says
-// so in error.
+// handleCloudPut is PUT /api/cloud {on?, countries?}: the switch, the
+// client countries shared, or both (the countries first, so an on shares
+// only them from its first batch). A panel that cannot be reached leaves
+// Mode B on with the key waiting to be registered; the answer says so in
+// error. A choice of countries outside cloud.Markets is a 400.
 func (s *Server) handleCloudPut(w http.ResponseWriter, r *http.Request, _ model.Admin) {
 	if s.cloud == nil {
 		writeCode(w, http.StatusNotFound, "not_found", "Mode B is not available")
 		return
 	}
 	var body struct {
-		On bool `json:"on"`
+		On        *bool     `json:"on"`
+		Countries *[]string `json:"countries"`
 	}
-	if decode(r, &body) != nil {
+	if decode(r, &body) != nil || (body.On == nil && body.Countries == nil) {
 		badBody(w)
 		return
 	}
-	err := s.cloud.SetOn(r.Context(), body.On)
+	if body.Countries != nil {
+		switch err := s.cloud.SetCountries(r.Context(), *body.Countries); {
+		case errors.Is(err, cloud.ErrCountries):
+			writeCode(w, http.StatusBadRequest, "bad_countries", err.Error())
+			return
+		case err != nil:
+			serverError(w, err)
+			return
+		}
+	}
+	var err error
+	if body.On != nil {
+		err = s.cloud.SetOn(r.Context(), *body.On)
+	}
 	v, verr := s.cloudView(r)
 	if verr != nil {
 		serverError(w, verr)

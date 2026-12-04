@@ -19,6 +19,7 @@ import (
 	"github.com/nx-panel/insight/internal/admins"
 	"github.com/nx-panel/insight/internal/ai"
 	"github.com/nx-panel/insight/internal/alert"
+	"github.com/nx-panel/insight/internal/cloud"
 	"github.com/nx-panel/insight/internal/config"
 	"github.com/nx-panel/insight/internal/db"
 	"github.com/nx-panel/insight/internal/detect"
@@ -60,6 +61,12 @@ func newEnv(t *testing.T) *env {
 // DB is set to the env's.
 func newEnvWith(t *testing.T, in *ingest.Ingest) *env {
 	t.Helper()
+	return newEnvFull(t, in, nil)
+}
+
+// newEnvFull is newEnvWith with Mode B; its DB is set to the env's.
+func newEnvFull(t *testing.T, in *ingest.Ingest, nx *cloud.Cloud) *env {
+	t.Helper()
 	dir := t.TempDir()
 	gdb, err := db.Open(config.Config{Driver: config.DriverSQLite, DSN: filepath.Join(dir, "i.db")})
 	if err != nil {
@@ -87,7 +94,10 @@ func newEnvWith(t *testing.T, in *ingest.Ingest) *env {
 	if in != nil {
 		in.DB = gdb
 	}
-	s := New(gdb, a, config.Config{}, "0.1.0", nil, Parts{Ingest: in, Detect: det, Net: net, Tunnels: tw, Settings: live, Alerts: tg})
+	if nx != nil {
+		nx.DB = gdb
+	}
+	s := New(gdb, a, config.Config{}, "0.1.0", nil, Parts{Ingest: in, Detect: det, Net: net, Tunnels: tw, Settings: live, Alerts: tg, Cloud: nx})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)

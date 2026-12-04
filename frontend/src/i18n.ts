@@ -228,6 +228,9 @@ const en = {
     off: 'Off',
     on: 'On',
     offHint: 'Turning it off removes the key from your panel and drops every batch not sent yet.',
+    countries: 'Client countries shared',
+    countriesHint:
+      'Only clients in the countries ticked here are sent; a client anywhere else never is, and NX’s network keeps only Iran, Russia and China. Unticking one also takes its clients out of the batches not sent yet.',
     key: 'This install’s key',
     registered: 'registered with the panel',
     notRegistered: 'not registered with the panel yet',
@@ -668,6 +671,9 @@ const fa: Messages = {
     off: 'خاموش',
     on: 'روشن',
     offHint: 'خاموش کردن، کلید را از پنل حذف می‌کند و هر بسته‌ی فرستاده‌نشده را دور می‌ریزد.',
+    countries: 'کشورهای کلاینتی که فرستاده می‌شوند',
+    countriesHint:
+      'فقط کلاینت‌های کشورهای تیک‌خورده فرستاده می‌شوند و کلاینت هر جای دیگر هرگز؛ شبکه‌ی NX هم فقط ایران، روسیه و چین را نگه می‌دارد. برداشتن تیک یک کشور، کلاینت‌های آن را از بسته‌های فرستاده‌نشده هم بیرون می‌برد.',
     key: 'کلید این نصب',
     registered: 'نزد پنل ثبت شده',
     notRegistered: 'هنوز نزد پنل ثبت نشده',
@@ -1102,6 +1108,9 @@ const ru: Messages = {
     off: 'Выкл',
     on: 'Вкл',
     offHint: 'Выключение удаляет ключ из панели и отбрасывает все неотправленные пакеты.',
+    countries: 'Страны клиентов, которые отправляются',
+    countriesHint:
+      'Отправляются только клиенты из отмеченных здесь стран, клиенты из других мест — никогда; сеть NX хранит только Иран, Россию и Китай. Снятая отметка убирает клиентов страны и из ещё не отправленных пакетов.',
     key: 'Ключ этой установки',
     registered: 'зарегистрирован в панели',
     notRegistered: 'ещё не зарегистрирован в панели',
@@ -1526,6 +1535,9 @@ const zh: Messages = {
     off: '关闭',
     on: '开启',
     offHint: '关闭后将从面板删除密钥，并丢弃所有尚未发送的数据批。',
+    countries: '共享的客户端国家',
+    countriesHint:
+      '只发送此处勾选国家的客户端，其他地方的客户端一概不发送；NX 网络也只保留伊朗、俄罗斯和中国。取消勾选某个国家，也会把它的客户端从尚未发送的数据批中移除。',
     key: '本安装的密钥',
     registered: '已在面板登记',
     notRegistered: '尚未在面板登记',

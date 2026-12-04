@@ -346,6 +346,9 @@ export interface CloudState {
   registered: boolean
   // Off with a key the panel may still hold: its removal is retried.
   removing: boolean
+  // The client countries this install shares, of markets (the ones NX keeps).
+  countries: string[]
+  markets: string[]
   error?: string
   pending: number
   failed: number
@@ -418,6 +421,7 @@ export const api = {
   runAI: (country: string) => call<{ started: boolean }>('POST', '/ai/run', { country }),
   cloud: () => call<CloudState>('GET', '/cloud'),
   setCloud: (on: boolean) => call<CloudState>('PUT', '/cloud', { on }),
+  setCloudCountries: (countries: string[]) => call<CloudState>('PUT', '/cloud', { countries }),
   cloudBatch: (hour: number) => call<{ cells: CloudCell[] }>('GET', `/cloud/batches/${hour}`),
   cloudReport: () => call<CloudState>('POST', '/cloud/report'),
   settings: () => call<Settings>('GET', '/settings'),

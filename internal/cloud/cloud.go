@@ -26,6 +26,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,7 +75,19 @@ const (
 	stateReport     = "cloud_report"
 	stateError      = "cloud_error"
 	stateReportErr  = "cloud_report_error"
+	stateCountries  = "cloud_countries"
 )
+
+// Markets are the client countries NX's cloud keeps: the markets the pool
+// is about. A client elsewhere is mostly not a user there (an internet
+// scanner, the operator's own relay, a CDN edge that hid the real client),
+// so the cloud drops it, and Insight never sends it. The admin chooses
+// which of these this install shares; all of them unless chosen.
+var Markets = []string{"IR", "RU", "CN"}
+
+// ErrCountries is a choice of shared countries that is empty or names one
+// outside Markets.
+var ErrCountries = errors.New("choose one or more of " + strings.Join(Markets, ", "))
 
 // unconfirmed is cloud_registered for a key the panel may hold but has not
 // confirmed under the consent in force: an off still removes it, an on puts
@@ -191,6 +204,111 @@ func (c *Cloud) put(ctx context.Context, key, value string) error {
 // consent's id, "" while off: each on writes a new one, so work begun under
 // an earlier consent can tell it is no longer in force.
 func (c *Cloud) On(ctx context.Context) bool { return c.state(ctx, stateOn) != "" }
+
+// Countries are the client countries this install shares, in Markets'
+// order: the admin's choice, every market while none is stored.
+func (c *Cloud) Countries(ctx context.Context) []string {
+	if got, err := parseCountries(c.state(ctx, stateCountries)); err == nil {
+		return got
+	}
+	return slices.Clone(Markets)
+}
+
+// parseCountries reads a comma-separated choice: one or more of Markets,
+// answered in Markets' order.
+func parseCountries(raw string) ([]string, error) {
+	var named []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if cc := strings.ToUpper(strings.TrimSpace(part)); cc != "" {
+			named = append(named, cc)
+		}
+	}
+	return chooseCountries(named)
+}
+
+func chooseCountries(named []string) ([]string, error) {
+	var out []string
+	for _, cc := range named {
+		if !slices.Contains(Markets, strings.ToUpper(strings.TrimSpace(cc))) {
+			return nil, ErrCountries
+		}
+	}
+	for _, m := range Markets {
+		if slices.ContainsFunc(named, func(cc string) bool { return strings.EqualFold(strings.TrimSpace(cc), m) }) {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		return nil, ErrCountries
+	}
+	return out, nil
+}
+
+// SetCountries stores which client countries this install shares. The
+// batches not sent yet are narrowed to the choice at once, in the same
+// transaction: a country taken out is not sent from then on, and a batch
+// left with no cell is dropped. A country put back is shared from the next
+// hour built; the hours already built stay as they are. A post already on
+// its way still lands, as with the switch.
+func (c *Cloud) SetCountries(ctx context.Context, countries []string) error {
+	keep, err := chooseCountries(countries)
+	if err != nil {
+		return err
+	}
+	if err := c.lock(ctx); err != nil {
+		return err
+	}
+	defer c.unlock()
+	return c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := model.PutState(tx, stateCountries, strings.Join(keep, ",")); err != nil {
+			return err
+		}
+		var unsent []Outbox
+		if err := tx.Where("sent_at = 0").Find(&unsent).Error; err != nil {
+			return err
+		}
+		for _, o := range unsent {
+			b, err := decode(o.Body)
+			if err != nil {
+				return err
+			}
+			cells := slices.DeleteFunc(slices.Clone(b.Cells), func(x Cell) bool { return !slices.Contains(keep, x.CC) })
+			if len(cells) == len(b.Cells) {
+				continue
+			}
+			if len(cells) == 0 {
+				if err := tx.Where("hour = ? AND sent_at = 0", o.Hour).Delete(&Outbox{}).Error; err != nil {
+					return err
+				}
+				continue
+			}
+			b.Cells = cells
+			body, err := encode(*b)
+			if err != nil {
+				return err
+			}
+			if err := tx.Model(&Outbox{}).Where("hour = ? AND sent_at = 0", o.Hour).Updates(map[string]any{"body": body, "cells": len(cells)}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// encode is a batch as it is signed and sent: gzipped JSON.
+func encode(b Batch) ([]byte, error) {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	var gz bytes.Buffer
+	w := gzip.NewWriter(&gz)
+	_, _ = w.Write(raw)
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return gz.Bytes(), nil
+}
 
 // errNoPanel is a panel call before Insight has panel credentials.
 var errNoPanel = errors.New("Insight has no panel credentials yet")
@@ -498,6 +616,7 @@ func (c *Cloud) build(ctx context.Context, now time.Time) error {
 		closed -= 3600
 	}
 	from := max(last+3600, oldestBuilt(now))
+	keep := c.Countries(ctx)
 	for h := from; h <= closed; h += 3600 {
 		// The hour's marks counted first: one recorded after this is caught
 		// by advance, and the hour built again.
@@ -505,7 +624,7 @@ func (c *Cloud) build(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		b, rows, err := build(ctx, c.Sources, h)
+		b, rows, err := build(ctx, c.Sources, h, keep)
 		if err != nil {
 			return err
 		}
@@ -517,17 +636,11 @@ func (c *Cloud) build(ctx context.Context, now time.Time) error {
 		}
 		var row *Outbox
 		if len(b.Cells) > 0 {
-			raw, err := json.Marshal(b)
+			body, err := encode(b)
 			if err != nil {
 				return err
 			}
-			var gz bytes.Buffer
-			w := gzip.NewWriter(&gz)
-			_, _ = w.Write(raw)
-			if err := w.Close(); err != nil {
-				return err
-			}
-			row = &Outbox{Hour: h, Body: gz.Bytes(), Cells: len(b.Cells), CreatedAt: now.Unix()}
+			row = &Outbox{Hour: h, Body: body, Cells: len(b.Cells), CreatedAt: now.Unix()}
 		}
 		moved, err := c.advance(ctx, consent, built, h, row, marked)
 		if err != nil || !moved {

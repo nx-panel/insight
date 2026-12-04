@@ -40,8 +40,11 @@ network's success), round-trip and session-time sums with their sample
 counts, and Insight's own reading of the cell (fine, degraded, network
 outage, the node's address blocked, its tunnel down); with them, Insight's
 own version. Never a client's or a node's address, a node's name or number,
-an inbound's tag, a domain, an SNI, a path or your panel's address. The
-page shows every batch as it went out. Turning Mode B off removes the key
+an inbound's tag, a domain, an SNI, a path or your panel's address. Only
+clients in the countries you tick on the page are sent — Iran, Russia and
+China, all three until you choose; a client anywhere else never is, and NX
+keeps no other country. Unticking one also takes its clients out of the
+batches not sent yet. The page shows every batch as it went out. Turning Mode B off removes the key
 from your panel (retried until the panel takes it) and drops whatever had
 not been sent; a batch already on its way still lands. An hour whose nodes'
 protocol shapes are not known yet (the panel unreachable, or listing none)
