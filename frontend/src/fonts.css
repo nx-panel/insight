@@ -1,0 +1,13 @@
+/* Vazirmatn 33.0.3 (SIL OFL 1.1, see assets/fonts/OFL-vazirmatn.txt), variable
+   weight, bundled with the app: Persian text never waits on another host (Google
+   Fonts is filtered or blocked where many operators work). The range keeps the
+   file away from Latin text, so Vazirmatn can sit first in every stack, and a
+   page with no Persian on it never downloads it. */
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('./assets/fonts/vazirmatn.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
+}
