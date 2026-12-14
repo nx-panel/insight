@@ -217,6 +217,24 @@ func seed(dir, feedFile string) error {
 			}
 		}
 	}
+	// A client on the relay's own network, retrying a stale login, and one
+	// behind the provider's carrier-grade NAT: the nodes' internal networks.
+	for h := 0; h < 30; h++ {
+		at := hour.Add(-time.Duration(h) * time.Hour).Unix()
+		for _, c := range []struct {
+			kind     string
+			ok, fail uint64
+		}{{"private", 0, 360}, {"cgnat", 40, 2}} {
+			cells = append(cells, model.PathHour{
+				Hour: at,
+				PathCell: model.PathCell{
+					NodeID: 4, Inbound: "vless-reality", ClientASN: model.OtherASN, Country: model.LocalCountry,
+					Region: c.kind, Network: "tcp", SourceKind: "inbound",
+				},
+				PathCounters: model.PathCounters{Accepted: c.ok + c.fail, Authed: c.ok, FailedAuth: c.fail},
+			})
+		}
+	}
 	if err := gdb.CreateInBatches(cells, 500).Error; err != nil {
 		return err
 	}

@@ -93,6 +93,12 @@ export interface Status {
   homeCountries: string[]
 }
 
+// LOCAL_COUNTRY is the country of a cell whose clients came from an
+// address no network routes — a client on the node's own network (a
+// private range, carrier-grade NAT, loopback, link local) — and its region
+// the kind of range. Shown in a table of its own and judged nowhere.
+export const LOCAL_COUNTRY = 'XL'
+
 export interface Cell {
   asn: number
   org: string

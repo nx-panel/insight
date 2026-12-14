@@ -1350,6 +1350,8 @@ func TestOnlyTheChosenCountriesAreSent(t *testing.T) {
 	abroad(hour, "DE", 24940)
 	abroad(hour, "US", 398324)
 	abroad(hour, "RU", 12389)
+	// A client on a node's own network is shown, never sent.
+	abroad(hour, model.LocalCountry, model.OtherASN)
 	if got := c.Countries(ctx); !slices.Equal(got, Markets) {
 		t.Fatalf("countries before a choice = %v", got)
 	}
@@ -1368,7 +1370,7 @@ func TestOnlyTheChosenCountriesAreSent(t *testing.T) {
 	for _, x := range fc.batches[0].Cells {
 		ccs[x.CC]++
 	}
-	if ccs["DE"] != 0 || ccs["US"] != 0 || ccs["RU"] != 1 || ccs["IR"] != 7 {
+	if ccs["DE"] != 0 || ccs["US"] != 0 || ccs[model.LocalCountry] != 0 || ccs["RU"] != 1 || ccs["IR"] != 7 {
 		t.Fatalf("countries sent = %v", ccs)
 	}
 

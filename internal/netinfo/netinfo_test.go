@@ -138,3 +138,18 @@ func TestRangeToPrefixes(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalKind(t *testing.T) {
+	for addr, want := range map[string]string{
+		"192.168.20.0": "private", "10.9.0.0": "private", "172.16.0.0": "private", "172.31.255.0": "private",
+		"fd00:1::": "private", "::ffff:192.168.1.0": "private",
+		"100.64.0.0": "cgnat", "100.127.255.0": "cgnat",
+		"127.0.0.0": "loopback", "::1": "loopback",
+		"169.254.1.0": "link-local", "fe80::": "link-local",
+		"5.160.7.0": "", "172.32.0.0": "", "100.63.255.0": "", "100.128.0.0": "", "2a01:4f8::": "",
+	} {
+		if got := LocalKind(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("LocalKind(%s) = %q, want %q", addr, got, want)
+		}
+	}
+}

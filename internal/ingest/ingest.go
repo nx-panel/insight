@@ -446,8 +446,15 @@ func (in *Ingest) take(p page) (skewed map[uint]bool) {
 			continue
 		}
 		var info netinfo.Info
-		if pfx, err := netip.ParsePrefix(s.Prefix); err == nil && in.Net != nil {
-			info = in.Net.Lookup(pfx.Addr())
+		if pfx, err := netip.ParsePrefix(s.Prefix); err == nil {
+			// A client on the node's own network: shown in its own table,
+			// with no network (OtherASN) so that nothing judges it or sends
+			// it anywhere (model.LocalCountry).
+			if kind := netinfo.LocalKind(pfx.Addr()); kind != "" {
+				info = netinfo.Info{Country: model.LocalCountry, Region: kind}
+			} else if in.Net != nil {
+				info = in.Net.Lookup(pfx.Addr())
+			}
 		}
 		k := cellKey{hour: s.DateTime - s.DateTime%3600, PathCell: model.PathCell{
 			NodeID: s.NodeID, Inbound: s.Inbound, ClientASN: info.ASN, Country: info.Country,

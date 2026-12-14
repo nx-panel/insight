@@ -223,6 +223,16 @@ func PutState(tx *gorm.DB, key, value string) error {
 		Create(&State{Key: key, Value: value}).Error
 }
 
+// LocalCountry is the country of a cell whose clients came from an address
+// no network routes (a private range, carrier-grade NAT, loopback, link
+// local): a client on the node's own network, whom no censor stands between.
+// It is shown, in a table of its own, and nothing else: its ASN is OtherASN,
+// so the detector, the hints, the AI and Mode B pass it by like the folded
+// cell, and the probing score leaves it out by this country. The cell's
+// region is the kind of range (netinfo.LocalKind). XL is one of the codes
+// ISO 3166 leaves for private use, and no network database gives it.
+const LocalCountry = "XL"
+
 // OtherASN is the client ASN of everything without one of its own: prefixes
 // no network announces, and the networks past the top-K an hour keeps
 // (internal/ingest). It is a different mix every hour, so it is no network

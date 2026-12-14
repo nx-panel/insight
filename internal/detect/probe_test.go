@@ -127,3 +127,26 @@ func TestFollowUpFailuresCountOnlyAsASurge(t *testing.T) {
 		t.Fatalf("31 against a normal near 4: %+v", s)
 	}
 }
+
+// TestALocalClientIsNoProbingEvidence: failures from a client on the node's
+// own network (model.LocalCountry), however many, raise no score.
+func TestALocalClientIsNoProbingEvidence(t *testing.T) {
+	gdb := openDB(t)
+	c := &clock{t: time.Date(2026, 11, 23, 12, 30, 0, 0, time.UTC)}
+	d := &detect.Detector{DB: gdb, Now: c.now, Started: c.t, Send: func(context.Context, detect.Alert) {}}
+	hour := c.t.Truncate(time.Hour).Unix()
+	row := model.PathHour{
+		Hour:         hour,
+		PathCell:     model.PathCell{NodeID: 2, Inbound: "ovpn", ClientASN: model.OtherASN, Country: model.LocalCountry, Region: "private", Network: "tcp", SourceKind: "peer"},
+		PathCounters: model.PathCounters{Accepted: 360, FailedAuth: 360, Replayed: 5, FollowUpFail: 40},
+	}
+	if err := gdb.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := d.EvaluateProbes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := suspicion(t, gdb, 2, "ovpn"); s.Score != 0 || s.Replayed != 0 {
+		t.Fatalf("a local client scored %+v", s)
+	}
+}

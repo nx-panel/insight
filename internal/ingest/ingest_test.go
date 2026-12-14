@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -175,6 +176,52 @@ func TestASampleBecomesAnHourlyRowWithoutItsPrefix(t *testing.T) {
 	if again.Accepted != 16 || again.Replayed != 2 {
 		t.Fatalf("the next flush did not add into the cell: %d", again.Accepted)
 	}
+}
+
+// TestALocalClientIsShownAndNotJudged: a prefix no network routes (a
+// client on the node's own network) is not looked up: it becomes a cell of
+// model.LocalCountry, by the kind of range, with OtherASN, so the detector
+// never observes it.
+func TestALocalClientIsShownAndNotJudged(t *testing.T) {
+	gdb := openDB(t)
+	fp := &fakePanel{}
+	var observed []uint32
+	in := &Ingest{
+		Now: atHour, DB: gdb, Net: netDB(t), Panel: func() Getter { return fp },
+		Observe: func(_ uint, _ string, asn uint32, _ string, _ model.PathCounters) { observed = append(observed, asn) },
+	}
+	for _, p := range []string{"192.168.20.0/24", "10.9.0.0/24", "100.64.1.0/24", "fd00:1::/48", "127.0.0.0/24", "fe80::/48"} {
+		fp.add(Sample{NodeID: 2, DateTime: hour, Inbound: "ovpn", Network: "tcp", Prefix: p, SourceKind: "peer", Accepted: 10, Failed: map[string]uint32{"auth": 10}})
+	}
+	fp.add(Sample{NodeID: 2, DateTime: hour, Inbound: "ovpn", Network: "tcp", Prefix: "5.160.7.0/24", SourceKind: "peer", Accepted: 1, Authed: 1})
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var rows []model.PathHour
+	if err := gdb.Where("country = ?", model.LocalCountry).Order("region").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]uint64{}
+	for _, r := range rows {
+		if r.ClientASN != OtherASN || r.NodeID != 2 || r.Inbound != "ovpn" {
+			t.Fatalf("local row = %+v", r)
+		}
+		got[r.Region] = r.Accepted
+	}
+	if len(got) != 4 || got["private"] != 30 || got["cgnat"] != 10 || got["loopback"] != 10 || got["link-local"] != 10 {
+		t.Fatalf("local cells by kind = %v", got)
+	}
+	var routed model.PathHour
+	if err := gdb.Where("client_asn = ?", 44244).First(&routed).Error; err != nil || routed.Country != "IR" {
+		t.Fatalf("the routed client = %+v, %v", routed, err)
+	}
+	if !slices.Equal(observed, []uint32{0, 0, 0, 0, 0, 0, 44244}) {
+		t.Fatalf("observed = %v", observed)
+	}
+	assertNoPrefix(t, gdb)
 }
 
 // assertNoPrefix: no column of any table is a prefix or an address of a
