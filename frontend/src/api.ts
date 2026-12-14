@@ -111,6 +111,10 @@ export interface Cell {
   authed: number
   failed: number
   earlyClose: number
+  // Connections the node refused after they authenticated: a switched-off
+  // account kept on the inbound a while, or one past its address limit.
+  // Shown, in no ratio. Absent when none.
+  refused?: number
   rttMs: number
   rttN: number
   retransPpm: number

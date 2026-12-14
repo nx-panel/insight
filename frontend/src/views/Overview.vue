@@ -182,6 +182,7 @@ function rowsOf(list: Cell[], abroad: boolean, local: boolean): Row[] {
       have.authed += c.authed
       have.failed += c.failed
       have.earlyClose += c.earlyClose
+      have.refused = (have.refused ?? 0) + (c.refused ?? 0)
       // Weighted by its samples: a UDP side with none must not halve the
       // TCP side's round trip.
       const n = have.rttN + c.rttN
@@ -243,6 +244,7 @@ function cellTitle(c: Cell) {
     t('matrix.authed', { n: num(c.authed) }),
     t('matrix.failed', { n: num(c.failed) }),
     t('matrix.early', { p: pct(c.earlyClose, c.authed) }),
+    c.refused ? t('matrix.refused', { n: num(c.refused) }) : '',
     c.rttMs ? t('matrix.rtt', { ms: num(c.rttMs) }) : '',
   ]
     .filter(Boolean)

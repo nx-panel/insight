@@ -167,18 +167,21 @@ func windowHours(r *http.Request) (int, bool) {
 
 // cellView is one matrix cell: one client network on one node's inbound.
 type cellView struct {
-	ASN        uint32  `json:"asn"`
-	Org        string  `json:"org"`
-	Country    string  `json:"country"`
-	Region     string  `json:"region,omitempty"`
-	NodeID     uint    `json:"nodeId"`
-	Inbound    string  `json:"inbound"`
-	Network    string  `json:"network"`
-	Accepted   uint64  `json:"accepted"`
-	Authed     uint64  `json:"authed"`
-	Failed     uint64  `json:"failed"`
-	EarlyClose uint64  `json:"earlyClose"`
-	RTTMs      float64 `json:"rttMs"`
+	ASN        uint32 `json:"asn"`
+	Org        string `json:"org"`
+	Country    string `json:"country"`
+	Region     string `json:"region,omitempty"`
+	NodeID     uint   `json:"nodeId"`
+	Inbound    string `json:"inbound"`
+	Network    string `json:"network"`
+	Accepted   uint64 `json:"accepted"`
+	Authed     uint64 `json:"authed"`
+	Failed     uint64 `json:"failed"`
+	EarlyClose uint64 `json:"earlyClose"`
+	// Refused is connections the node refused after they authenticated (a
+	// switched-off account, an address limit): shown, in no ratio.
+	Refused uint64  `json:"refused,omitempty"`
+	RTTMs   float64 `json:"rttMs"`
 	// RTTN is how many samples RTTMs averages, for whoever merges cells.
 	RTTN       uint64  `json:"rttN"`
 	RetransPPM float64 `json:"retransPpm"`
@@ -203,6 +206,7 @@ type matrixRow struct {
 	Authed     uint64
 	Failed     uint64
 	EarlyClose uint64
+	Refused    uint64
 	RTTSum     uint64 `gorm:"column:rtt_sum"`
 	RTTN       uint64 `gorm:"column:rtt_n"`
 	RetransSum uint64 `gorm:"column:retrans_sum"`
@@ -237,7 +241,7 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request, _ model.Ad
 	group := "client_asn, country, " + region + ", node_id, inbound, network"
 	sel := "client_asn, country, " + region + " AS region, node_id, inbound, network, SUM(accepted) AS accepted, SUM(authed) AS authed, " +
 		"SUM(failed_tls + failed_auth + failed_timeout + failed_reset + failed_eof + failed_other) AS failed, " +
-		"SUM(early_close) AS early_close, SUM(rtt_sum) AS rtt_sum, SUM(rtt_n) AS rtt_n, " +
+		"SUM(early_close) AS early_close, SUM(refused) AS refused, SUM(rtt_sum) AS rtt_sum, SUM(rtt_n) AS rtt_n, " +
 		"SUM(retrans_sum) AS retrans_sum, SUM(retrans_n) AS retrans_n, SUM(up) AS up, SUM(down) AS down"
 	since := time.Now().Add(-time.Duration(hours) * time.Hour).Truncate(time.Hour).Unix()
 	var rows []matrixRow
@@ -292,7 +296,7 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request, _ model.Ad
 	for _, r := range rows {
 		c := cellView{
 			ASN: r.ClientASN, Country: r.Country, Region: r.Region, NodeID: r.NodeID, Inbound: r.Inbound, Network: r.Network,
-			Accepted: r.Accepted, Authed: r.Authed, Failed: r.Failed, EarlyClose: r.EarlyClose, Up: r.Up, Down: r.Down,
+			Accepted: r.Accepted, Authed: r.Authed, Failed: r.Failed, EarlyClose: r.EarlyClose, Refused: r.Refused, Up: r.Up, Down: r.Down,
 			Degraded: degraded[detect.Key{Node: r.NodeID, Inbound: r.Inbound, ASN: r.ClientASN, Network: r.Network}],
 		}
 		if shapes[r.NodeID][r.Inbound].HandshakeOnly() {
