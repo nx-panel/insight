@@ -177,6 +177,34 @@ func TestTheMatrixAndTheNodes(t *testing.T) {
 	if code := e.call("GET", "/api/matrix?hours=6&by=region", nil, &m); code != http.StatusOK || len(m.Cells) != 2 {
 		t.Fatalf("by region = %d %+v", code, m.Cells)
 	}
+	// A client on a node's own network keeps its kind of range by network
+	// too: it is the only name its row has.
+	for _, kind := range []string{"private", "cgnat"} {
+		e.db.Create(&model.PathHour{
+			Hour: hour, PathCell: model.PathCell{NodeID: 1, Inbound: "ovpn", ClientASN: model.OtherASN, Country: model.LocalCountry, Region: kind, Network: "tcp", SourceKind: "peer"},
+			PathCounters: model.PathCounters{Accepted: 4, FailedAuth: 4},
+		})
+	}
+	for _, by := range []string{"asn", "region"} {
+		m.Cells = nil // a decode into the old cells keeps a field the answer omits
+		if code := e.call("GET", "/api/matrix?hours=6&by="+by, nil, &m); code != http.StatusOK {
+			t.Fatalf("by %s = %d", by, code)
+		}
+		local := map[string]uint64{}
+		for _, c := range m.Cells {
+			if c.Country == model.LocalCountry {
+				local[c.Region] = c.Accepted
+			}
+		}
+		if len(local) != 2 || local["private"] != 4 || local["cgnat"] != 4 {
+			t.Fatalf("by %s, local cells = %v", by, local)
+		}
+		for _, c := range m.Cells {
+			if by == "asn" && c.Country == "IR" && c.Region != "" {
+				t.Fatalf("by network, a routed cell has a region: %+v", c)
+			}
+		}
+	}
 	if code := e.call("GET", "/api/matrix?hours=999", nil, nil); code != http.StatusBadRequest {
 		t.Fatalf("a window past a week = %d", code)
 	}

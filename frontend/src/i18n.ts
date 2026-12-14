@@ -100,6 +100,17 @@ const en = {
     rows: '{n} rows',
     country: 'Country',
     noCountry: 'Country unknown',
+    local: 'Nodes’ internal networks',
+    localHint:
+      'Clients that reach a node from an address no network routes: its own local network, a provider’s internal or carrier-grade NAT range. No censor stands between them and the node, so they are only shown here: never judged, never in an alert, the AI’s table or what is shared with NX.',
+    localRange: 'Address range',
+    localKind: {
+      private: 'Private network',
+      cgnat: 'Carrier-grade NAT',
+      loopback: 'Loopback',
+      'link-local': 'Link-local',
+      other: 'Other internal range',
+    },
   },
   nodes: {
     title: 'Nodes',
@@ -564,6 +575,17 @@ const fa: Messages = {
     rows: '{n} ردیف',
     country: 'کشور',
     noCountry: 'کشور نامعلوم',
+    local: 'شبکهٔ داخلی نودها',
+    localHint:
+      'کلاینت‌هایی که از نشانی‌ای که هیچ شبکه‌ای مسیریابی‌اش نمی‌کند به نود می‌رسند: شبکهٔ محلی خود نود، بازهٔ داخلی ارائه‌دهنده یا NAT اپراتور. هیچ سانسورچی میان آن‌ها و نود نیست، پس فقط این‌جا نشان داده می‌شوند: نه داوری می‌شوند، نه در هشدارها، جدول هوش مصنوعی یا آنچه با NX به اشتراک گذاشته می‌شود می‌آیند.',
+    localRange: 'بازهٔ نشانی',
+    localKind: {
+      private: 'شبکهٔ خصوصی',
+      cgnat: 'NAT اپراتور (CGNAT)',
+      loopback: 'Loopback',
+      'link-local': 'Link-local',
+      other: 'بازهٔ داخلی دیگر',
+    },
   },
   nodes: {
     title: 'نودها',
@@ -1027,6 +1049,17 @@ const ru: Messages = {
     rows: 'строк: {n}',
     country: 'Страна',
     noCountry: 'Страна неизвестна',
+    local: 'Внутренние сети узлов',
+    localHint:
+      'Клиенты, которые приходят на узел с адреса, не маршрутизируемого ни одной сетью: его собственная локальная сеть, внутренний диапазон провайдера или NAT оператора. Между ними и узлом нет цензора, поэтому они только показаны здесь: не оцениваются и не попадают ни в оповещения, ни в таблицу для ИИ, ни в то, чем вы делитесь с NX.',
+    localRange: 'Диапазон адресов',
+    localKind: {
+      private: 'Частная сеть',
+      cgnat: 'NAT оператора (CGNAT)',
+      loopback: 'Loopback',
+      'link-local': 'Link-local',
+      other: 'Другой внутренний диапазон',
+    },
   },
   nodes: {
     title: 'Узлы',
@@ -1483,6 +1516,17 @@ const zh: Messages = {
     rows: '{n} 行',
     country: '国家',
     noCountry: '国家未知',
+    local: '节点内部网络',
+    localHint:
+      '从任何网络都不路由的地址访问节点的客户端：节点自己的局域网、服务商的内部地址段或运营商级 NAT。它们与节点之间没有审查者，因此只在这里显示：不做判断，也不会进入告警、AI 的表格或与 NX 共享的数据。',
+    localRange: '地址段',
+    localKind: {
+      private: '私有网络',
+      cgnat: '运营商级 NAT（CGNAT）',
+      loopback: '回环',
+      'link-local': '链路本地',
+      other: '其他内部地址段',
+    },
   },
   nodes: {
     title: '节点',

@@ -6,7 +6,7 @@ import SelectButton from 'primevue/selectbutton'
 import Select from 'primevue/select'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
-import { api, type Cell, type Matrix, type Status, type Suggestion } from '../api'
+import { api, LOCAL_COUNTRY, type Cell, type Matrix, type Status, type Suggestion } from '../api'
 import { countryName, health, num, pct, when } from '../format'
 import NetName from '../components/NetName.vue'
 
@@ -69,7 +69,10 @@ const nodeName = (id: number) =>
 // operator's own countries (the ones Insight keeps regions for) each get a
 // table, and every other country goes in one more, abroad: a province
 // table has nothing to say about a client in Germany, and a foreign
-// network beside the home ones is noise in the ranking.
+// network beside the home ones is noise in the ranking. Between them, the
+// clients on the nodes' own networks (LOCAL_COUNTRY), a row per kind of
+// range: no network and no country, and no censor between them and the
+// node, so they are shown and nothing more.
 interface Column {
   key: string
   nodeId: number
@@ -90,6 +93,7 @@ interface Group {
   key: string
   title: string
   abroad: boolean
+  local: boolean
   columns: Column[]
   rows: Row[]
 }
@@ -114,13 +118,29 @@ function columnsOf(list: Cell[]): Column[] {
   )
 }
 
-function rowsOf(list: Cell[], abroad: boolean): Row[] {
+const localKinds = new Set(['private', 'cgnat', 'loopback', 'link-local'])
+const localLabel = (kind: string) =>
+  localKinds.has(kind) ? t(`matrix.localKind.${kind}`) : t('matrix.localKind.other')
+
+function rowsOf(list: Cell[], abroad: boolean, local: boolean): Row[] {
   const out = new Map<string, Row>()
   for (const c of list) {
     const cc = (c.country || '').toUpperCase()
     let key: string
     let row: Row
-    if (by.value === 'region') {
+    if (local) {
+      // By network as by region: the kind of range is the row's only name.
+      key = c.region ?? ''
+      row = {
+        key,
+        asn: 0,
+        org: '',
+        label: localLabel(key),
+        sub: '',
+        total: 0,
+        cells: new Map(),
+      }
+    } else if (by.value === 'region') {
       key = abroad ? cc : `${cc}/${c.region ?? ''}`
       row = {
         key,
@@ -179,25 +199,32 @@ const groups = computed<Group[]>(() => {
   const parts = new Map<string, Cell[]>()
   for (const c of cells.value) {
     const cc = (c.country || '').toUpperCase()
-    const k = home.value.includes(cc) ? cc : '*'
+    const k = home.value.includes(cc) ? cc : cc === LOCAL_COUNTRY ? 'local' : '*'
     const list = parts.get(k) ?? (parts.set(k, []), parts.get(k)!)
     list.push(c)
   }
-  const order = [...home.value.filter((c) => parts.has(c)), ...(parts.has('*') ? ['*'] : [])]
-  const only = order.length === 1 && !home.value.length
+  const order = [
+    ...home.value.filter((c) => parts.has(c)),
+    ...['local', '*'].filter((k) => parts.has(k)),
+  ]
+  const only = order.length === 1 && order[0] === '*' && !home.value.length
   return order.map((k) => {
     const list = parts.get(k)!
     const abroad = k === '*'
+    const local = k === 'local'
     return {
       key: k,
       title: only
         ? t('matrix.allClients')
-        : abroad
-          ? t('matrix.abroad')
-          : t('matrix.clientsIn', { c: countryName(k) }),
+        : local
+          ? t('matrix.local')
+          : abroad
+            ? t('matrix.abroad')
+            : t('matrix.clientsIn', { c: countryName(k) }),
       abroad,
+      local,
       columns: columnsOf(list),
-      rows: rowsOf(list, abroad),
+      rows: rowsOf(list, abroad, local),
     }
   })
 })
@@ -340,17 +367,20 @@ const feedSeverity = computed(() => {
       <p v-if="g.abroad && home.length" class="muted small">
         {{ t('matrix.abroadHint', { c: homeNames }) }}
       </p>
+      <p v-if="g.local" class="muted small">{{ t('matrix.localHint') }}</p>
       <div class="scroll">
         <table class="matrix">
           <thead>
             <tr>
               <th class="sticky">
                 {{
-                  by === 'region'
-                    ? g.abroad
-                      ? t('matrix.country')
-                      : t('matrix.region')
-                    : t('matrix.clientNetwork')
+                  g.local
+                    ? t('matrix.localRange')
+                    : by === 'region'
+                      ? g.abroad
+                        ? t('matrix.country')
+                        : t('matrix.region')
+                      : t('matrix.clientNetwork')
                 }}
               </th>
               <th v-for="c in g.columns" :key="c.key">
@@ -362,7 +392,7 @@ const feedSeverity = computed(() => {
           <tbody>
             <tr v-for="r in shownRows(g)" :key="r.key">
               <th class="sticky rowhead">
-                <div v-if="by === 'asn'"><NetName :asn="r.asn" :org="r.org" /></div>
+                <div v-if="by === 'asn' && !g.local"><NetName :asn="r.asn" :org="r.org" /></div>
                 <div v-else>{{ r.label }}</div>
                 <div class="muted small">
                   <template v-if="r.sub">{{ r.sub }} · </template>{{ num(r.total) }}
@@ -372,17 +402,19 @@ const feedSeverity = computed(() => {
                 v-for="c in g.columns"
                 :key="c.key"
                 :class="
-                  r.cells.get(c.key)
-                    ? r.cells.get(c.key)!.kind === 'endpoint'
-                      ? r.cells.get(c.key)!.degraded
-                        ? 'bad'
-                        : 'good'
-                      : health(
-                          r.cells.get(c.key)!.authed,
-                          r.cells.get(c.key)!.accepted,
-                          r.cells.get(c.key)!.degraded,
-                        )
-                    : 'empty'
+                  g.local && r.cells.get(c.key)
+                    ? 'none'
+                    : r.cells.get(c.key)
+                      ? r.cells.get(c.key)!.kind === 'endpoint'
+                        ? r.cells.get(c.key)!.degraded
+                          ? 'bad'
+                          : 'good'
+                        : health(
+                            r.cells.get(c.key)!.authed,
+                            r.cells.get(c.key)!.accepted,
+                            r.cells.get(c.key)!.degraded,
+                          )
+                      : 'empty'
                 "
                 :title="r.cells.get(c.key) ? cellTitle(r.cells.get(c.key)!) : ''"
               >

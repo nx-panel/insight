@@ -65,6 +65,29 @@ func (d *DB) Lookup(addr netip.Addr) Info {
 	return info
 }
 
+// cgnat is the shared address space of carrier-grade NAT (RFC 6598), which
+// netip's IsPrivate does not cover.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// LocalKind is the kind of range addr is in when no network routes it — a
+// client on the node's own network — and "" for any other address:
+// "private" (RFC 1918, IPv6 unique local), "cgnat" (RFC 6598), "loopback"
+// or "link-local".
+func LocalKind(addr netip.Addr) string {
+	addr = addr.Unmap()
+	switch {
+	case addr.IsPrivate():
+		return "private"
+	case addr.Is4() && cgnat.Contains(addr):
+		return "cgnat"
+	case addr.IsLoopback():
+		return "loopback"
+	case addr.IsLinkLocalUnicast():
+		return "link-local"
+	}
+	return ""
+}
+
 // Org is an ASN's name, "" when unknown.
 func (d *DB) Org(asn uint32) string {
 	if t := d.asn.Load(); t != nil {

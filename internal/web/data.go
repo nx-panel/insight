@@ -228,11 +228,14 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request, _ model.Ad
 		return
 	}
 	byRegion := r.URL.Query().Get("by") == "region"
-	group := "client_asn, country, node_id, inbound, network"
+	// By network, a local cell keeps its region all the same: the kind of
+	// range is the only name its row has (model.LocalCountry).
+	region := "CASE WHEN country = '" + model.LocalCountry + "' THEN region ELSE '' END"
 	if byRegion {
-		group = "client_asn, country, region, node_id, inbound, network"
+		region = "region"
 	}
-	sel := group + ", SUM(accepted) AS accepted, SUM(authed) AS authed, " +
+	group := "client_asn, country, " + region + ", node_id, inbound, network"
+	sel := "client_asn, country, " + region + " AS region, node_id, inbound, network, SUM(accepted) AS accepted, SUM(authed) AS authed, " +
 		"SUM(failed_tls + failed_auth + failed_timeout + failed_reset + failed_eof + failed_other) AS failed, " +
 		"SUM(early_close) AS early_close, SUM(rtt_sum) AS rtt_sum, SUM(rtt_n) AS rtt_n, " +
 		"SUM(retrans_sum) AS retrans_sum, SUM(retrans_n) AS retrans_n, SUM(up) AS up, SUM(down) AS down"

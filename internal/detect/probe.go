@@ -98,7 +98,9 @@ func (d *Detector) evidence(tx *gorm.DB, from, to int64) (map[Endpoint]evidenceR
 			"SUM(failed_no_route) AS no_route, SUM(failed_quic) AS quic_stray, "+
 			"SUM(failed_tls + failed_auth + failed_timeout + failed_reset + failed_eof + failed_other) AS failed, "+
 			"SUM(accepted) AS accepted, MAX(CASE WHEN replayed > 0 THEN hour ELSE 0 END) AS last_evidence, MIN(hour) AS first_hour").
-		Where("hour >= ? AND hour < ?", from, to).Group("node_id, inbound").Scan(&rows).Error
+		// A client on the node's own network is no evidence of a censor's
+		// probing, however it fails (model.LocalCountry).
+		Where("hour >= ? AND hour < ? AND country <> ?", from, to, model.LocalCountry).Group("node_id, inbound").Scan(&rows).Error
 	out := make(map[Endpoint]evidenceRow, len(rows))
 	for _, r := range rows {
 		out[Endpoint{r.NodeID, r.Inbound}] = r
