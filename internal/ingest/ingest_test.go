@@ -763,3 +763,39 @@ func TestFailureSignaturesAreKeptPerCell(t *testing.T) {
 		t.Errorf("%d signature rows outlived their hours", left)
 	}
 }
+
+// TestARefusalIsCountedAndAddsUpOnOlderRows: the node's refused count is
+// kept per cell, and a database from before the column takes it on rows it
+// already held (not null, default 0: a NULL would swallow every addition).
+func TestARefusalIsCountedAndAddsUpOnOlderRows(t *testing.T) {
+	gdb := openDB(t)
+	row := model.PathHour{
+		Hour: hour, PathCell: model.PathCell{NodeID: 2, Inbound: "vless-in", ClientASN: 44244, Country: "IR", Region: "Isfahan", Network: "tcp", SourceKind: "peer"},
+		PathCounters: model.PathCounters{Accepted: 5, Authed: 5},
+	}
+	if err := gdb.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Exec("ALTER TABLE path_hours DROP COLUMN refused").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(gdb); err != nil {
+		t.Fatal(err)
+	}
+	fp := &fakePanel{}
+	in := &Ingest{Now: atHour, DB: gdb, Net: netDB(t), Panel: func() Getter { return fp }}
+	fp.add(Sample{NodeID: 2, DateTime: hour + 60, Inbound: "vless-in", Network: "tcp", Prefix: "5.160.7.0/24", SourceKind: "peer", Accepted: 3, Refused: 3})
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var got model.PathHour
+	if err := gdb.First(&got, row.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted != 8 || got.Authed != 5 || got.Refused != 3 {
+		t.Fatalf("row = %+v", got.PathCounters)
+	}
+}

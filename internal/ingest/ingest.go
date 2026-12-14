@@ -81,6 +81,7 @@ type Sample struct {
 	FailedSig    map[string]uint32 `json:"failed_sig"`
 	Authed       uint32            `json:"authed"`
 	EarlyClose   uint32            `json:"early_close"`
+	Refused      uint32            `json:"refused"`
 	Replayed     uint32            `json:"replayed"`
 	FollowUpFail uint32            `json:"follow_up_fail"`
 	DurP50       uint32            `json:"dur_p50"`
@@ -539,6 +540,7 @@ func add(c *model.PathCounters, s Sample) {
 	c.EarlyClose += uint64(s.EarlyClose)
 	c.Replayed += uint64(s.Replayed)
 	c.FollowUpFail += uint64(s.FollowUpFail)
+	c.Refused += uint64(s.Refused)
 	for class, n := range s.Failed {
 		switch class {
 		case "tls":
@@ -779,6 +781,7 @@ func addCounters(a, b *model.PathCounters) {
 	a.FailedQUIC += b.FailedQUIC
 	a.Replayed += b.Replayed
 	a.FollowUpFail += b.FollowUpFail
+	a.Refused += b.Refused
 	a.DurSum += b.DurSum
 	a.DurN += b.DurN
 	a.RTTSum += b.RTTSum
@@ -824,7 +827,7 @@ func upsertSigs(tx *gorm.DB, hour int64, cell model.PathCell, sigs map[string]ui
 var counterColumns = []string{
 	"accepted", "authed", "early_close",
 	"failed_tls", "failed_auth", "failed_timeout", "failed_reset", "failed_eof", "failed_other", "failed_no_route",
-	"failed_quic", "replayed", "follow_up_fail",
+	"failed_quic", "replayed", "follow_up_fail", "refused",
 	"dur_sum", "dur_n", "rtt_sum", "rtt_n", "retrans_sum", "retrans_n", "up", "down",
 }
 

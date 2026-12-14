@@ -87,6 +87,8 @@ const en = {
     authed: 'Authenticated: {n}',
     failed: 'Failed handshakes: {n}',
     early: 'Cut within seconds: {p}',
+    refused:
+      'Refused by the node: {n} (a switched-off account or an address limit; not counted as authenticated or failed)',
     rtt: 'Round trip: {ms} ms',
     showAll: 'Show all {n}',
     handshakesShort: '{n} hs',
@@ -562,6 +564,7 @@ const fa: Messages = {
     authed: 'احرازشده: {n}',
     failed: 'handshake ناموفق: {n}',
     early: 'قطع در چند ثانیه: {p}',
+    refused: 'ردشده به دست نود: {n} (حساب غیرفعال یا سقف IP؛ نه احرازشده حساب می‌شود نه شکست)',
     rtt: 'زمان رفت‌وبرگشت: {ms} میلی‌ثانیه',
     showAll: 'نمایش همهٔ {n} ردیف',
     handshakesShort: '{n} hs',
@@ -1036,6 +1039,8 @@ const ru: Messages = {
     authed: 'Аутентифицировано: {n}',
     failed: 'Неудачных рукопожатий: {n}',
     early: 'Оборвано за секунды: {p}',
+    refused:
+      'Отклонено узлом: {n} (отключённая учётная запись или лимит адресов; не считается ни аутентифицированным, ни отказом)',
     rtt: 'Время отклика: {ms} мс',
     showAll: 'Показать все {n}',
     handshakesShort: '{n} hs',
@@ -1504,6 +1509,7 @@ const zh: Messages = {
     authed: '已认证：{n}',
     failed: '握手失败：{n}',
     early: '数秒内被切断：{p}',
+    refused: '被节点拒绝：{n}（已停用的账户或地址数上限；既不算已认证，也不算失败）',
     rtt: '往返时间：{ms} 毫秒',
     showAll: '显示全部 {n} 项',
     handshakesShort: '{n} hs',

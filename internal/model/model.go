@@ -34,6 +34,14 @@ type PathCounters struct {
 	Replayed     uint64 `json:"replayed"`
 	FollowUpFail uint64 `json:"followUpFail"`
 
+	// Refused is connections the node refused after they authenticated: a
+	// switched-off account the panel keeps on the inbound a while, or one
+	// past its address limit. The node takes them out of Authed and makes
+	// no session of them; shown, and part of nothing judged or sent.
+	// not null default 0: it came after installs with rows, and a NULL
+	// would stay NULL through every upsert's addition.
+	Refused uint64 `json:"refused" gorm:"not null;default:0"`
+
 	// DurSum is the sum of each sample's median session seconds times its
 	// authenticated count, DurN that count; RTTSum/RTTN the same for the
 	// median RTT in milliseconds; RetransSum/RetransN for the retransmit
