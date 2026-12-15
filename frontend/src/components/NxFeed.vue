@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { api, type CloudFeed } from '../api'
-import { countryName, when } from '../format'
+import { countryName, num, when } from '../format'
 import NetName from './NetName.vue'
 
 // NX's feeds (internal/cloud feed.go) for this panel's own client
@@ -27,6 +27,8 @@ onMounted(async () => {
 
 const severity = (s: string) =>
   s === 'ok' || s === 'works' ? 'success' : s === 'outage' || s === 'blocked' ? 'danger' : 'warn'
+// A range of operators ("5-9", "10+") in the page's digits.
+const range = (s: string) => s.replace(/\d+/g, (d) => num(Number(d)))
 const shape = (s: string) =>
   s
     .split('/')
@@ -61,7 +63,7 @@ const shape = (s: string) =>
           <span v-for="d in n.disruption" :key="d.region" class="item">
             <Tag :severity="severity(d.status)" :value="t('nxfeed.net.' + d.status)" />
             <span class="muted small"
-              >{{ d.region || t('nxfeed.anyRegion') }} · {{ d.contributors }}</span
+              >{{ d.region || t('nxfeed.anyRegion') }} · {{ range(d.contributors) }}</span
             >
           </span>
         </p>
@@ -81,8 +83,8 @@ const shape = (s: string) =>
               <td class="ltr">{{ shape(s.strategy) }}</td>
               <td>{{ s.region || t('nxfeed.anyRegion') }}</td>
               <td><Tag :severity="severity(s.status)" :value="t('nxfeed.strat.' + s.status)" /></td>
-              <td>{{ s.success }}%</td>
-              <td>{{ s.contributors }}</td>
+              <td>{{ num(s.success) }}%</td>
+              <td>{{ range(s.contributors) }}</td>
               <td>
                 <span v-if="!s.inbounds.length" class="muted">{{ t('nxfeed.noInbound') }}</span>
                 <span v-for="i in s.inbounds" :key="i.node + i.tag" class="mono small ltr inb"
@@ -98,7 +100,7 @@ const shape = (s: string) =>
         </p>
       </div>
       <p class="muted small">
-        {{ t('nxfeed.markets', { list: ['IR', 'RU', 'CN'].map(countryName).join(', ') }) }}
+        {{ t('nxfeed.markets', { list: feed.markets.map(countryName).join(', ') }) }}
       </p>
     </template>
   </section>

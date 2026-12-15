@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -519,14 +520,23 @@ type fakeCloud struct {
 	asked    []int64
 	// The feeds: payloads to sign, a free install's refusal, what was asked.
 	disruption, strategies string
-	freeOnly               bool
-	etags                  []string
+	// strategiesETag is the ETag the strategies feed is served under; "" is "s1".
+	strategiesETag string
+	freeOnly       bool
+	etags          []string
+	// onFeed runs when the disruption feed is asked for, before the answer.
+	onFeed func(r *http.Request)
+	// accepts is the report dialect each report request named.
+	accepts []int64
 }
 
 func (f *fakeCloud) handler(t *testing.T) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if r.URL.Path == "/v1/feed/disruption" {
+			if f.onFeed != nil {
+				f.onFeed(r)
+			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.etags = append(f.etags, r.Header.Get("If-None-Match"))
@@ -585,16 +595,18 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 				ETag string
 			}
 			_ = json.Unmarshal(body, &req)
-			if f.strategies == "" || req.ETag == "s1" {
+			etag := cmp.Or(f.strategiesETag, "s1")
+			if f.strategies == "" || req.ETag == etag {
 				_ = json.NewEncoder(w).Encode(map[string]any{"new": false, "etag": req.ETag})
 				return
 			}
 			s := ed25519.Sign(f.feed, append([]byte(FeedContext), f.strategies...))
-			_ = json.NewEncoder(w).Encode(map[string]any{"new": true, "etag": "s1", "payload": f.strategies, "sig": base64.StdEncoding.EncodeToString(s)})
+			_ = json.NewEncoder(w).Encode(map[string]any{"new": true, "etag": etag, "payload": f.strategies, "sig": base64.StdEncoding.EncodeToString(s)})
 		case "/v1/report":
-			var req struct{ Since, Ts int64 }
+			var req struct{ Since, Ts, Accepts int64 }
 			_ = json.Unmarshal(body, &req)
 			f.asked = append(f.asked, req.Since)
+			f.accepts = append(f.accepts, req.Accepts)
 			if f.report == "" || f.reported <= req.Since {
 				_ = json.NewEncoder(w).Encode(map[string]any{"new": false, "extracted_at": f.reported})
 				return
@@ -728,6 +740,10 @@ func TestTheReportComesOnceAndIsChecked(t *testing.T) {
 	}
 	if err := c.CheckReport(ctx, true); err != nil {
 		t.Fatal(err)
+	}
+	// Every request says which findings this Insight reads.
+	if slices.ContainsFunc(fc.accepts, func(a int64) bool { return a != ReportAccepts }) || len(fc.accepts) == 0 {
+		t.Fatalf("report requests named dialects %v, want %d each", fc.accepts, ReportAccepts)
 	}
 	if fc.asked[len(fc.asked)-1] != hour+7200 {
 		t.Fatalf("Insight asked since %d, want the report it holds", fc.asked[len(fc.asked)-1])
@@ -1440,10 +1456,12 @@ func TestTheFeedsAreReadVerifiedAndBecomeAPrior(t *testing.T) {
 	c, _, fc, now := setup(t)
 	ctx := t.Context()
 	fc.disruption = `{"v":1,"kind":"disruption","hour":3600,"generated_at":4800,"countries":[{"cc":"IR","networks":[{"asn":197207,"region":"Tehran","status":"outage","confidence":0.8,"contributors":"5-9"}]}]}`
-	fc.strategies = `{"v":1,"kind":"strategies","day":0,"generated_at":4800,"countries":[{"cc":"IR","cells":[` +
+	day := hour - hour%86400 - 86400
+	fc.strategies = fmt.Sprintf(`{"v":1,"kind":"strategies","day":%d,"generated_at":4800,"countries":[{"cc":"IR","cells":[`, day) +
 		`{"asn":197207,"region":"Tehran","strategy":"vless/-/reality/direct","status":"works","confidence":0.9,"success":96,"contributors":"5-9"},` +
 		`{"asn":197207,"region":"Isfahan","strategy":"vless/-/reality/direct","status":"blocked","confidence":0.9,"success":10,"contributors":"5-9"},` +
-		`{"asn":197207,"region":"Tehran","strategy":"trojan/ws/tls/cdn","status":"works","confidence":0.7,"success":90,"contributors":"5-9"}]}]}`
+		`{"asn":197207,"region":"Tehran","strategy":"trojan/ws/tls/cdn","status":"works","confidence":0.7,"success":90,"contributors":"5-9"},` +
+		`{"asn":58224,"region":"Tehran","strategy":"trojan/ws/tls/cdn","status":"throttled","confidence":0.7,"success":90,"contributors":"5-9"}]}]}`
 	*now = time.Unix(hour+60, 0)
 	if err := c.SetOn(ctx, true); err != nil {
 		t.Fatal(err)
@@ -1453,12 +1471,32 @@ func TestTheFeedsAreReadVerifiedAndBecomeAPrior(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := c.Feeds(ctx)
-	if f.Error != "" || f.Disruption == nil || f.Disruption.Countries[0].Networks[0].Status != "outage" || f.Strategies == nil || len(f.Strategies.Countries[0].Cells) != 3 {
+	if f.Error != "" || f.Disruption == nil || f.Disruption.Countries[0].Networks[0].Status != "outage" || f.Strategies == nil || len(f.Strategies.Countries[0].Cells) != 4 {
 		t.Fatalf("feeds = %+v", f)
 	}
 	prior := c.Prior(ctx)
-	if prior[197207]["vless/-/reality/direct"] != PriorScore("blocked") || prior[197207]["trojan/ws/tls/cdn"] != PriorScore("works") {
+	blocked, _ := priorScore("blocked")
+	works, _ := priorScore("works")
+	if prior[197207]["vless/-/reality/direct"] != blocked || prior[197207]["trojan/ws/tls/cdn"] != works {
 		t.Fatalf("prior = %v", prior)
+	}
+	// A status this Insight does not know says nothing: it is not read as blocked.
+	if _, placed := prior[58224]; placed {
+		t.Fatalf("an unknown status placed a path: %v", prior[58224])
+	}
+	// A feed whose day is past PriorMaxAge places nothing, though it is still held and shown.
+	fresh := *now
+	*now = time.Unix(day, 0).Add(PriorMaxAge + time.Second)
+	if p := c.Prior(ctx); p != nil {
+		t.Fatalf("a stale feed still places paths: %v", p)
+	}
+	*now = time.Unix(day, 0).Add(PriorMaxAge)
+	if p := c.Prior(ctx); len(p) == 0 {
+		t.Fatal("a feed at the limit places nothing")
+	}
+	*now = fresh
+	if c.Feeds(ctx).Strategies == nil {
+		t.Fatal("the stale feed is no longer held")
 	}
 	if got := StrategyOf("VLESS", "", "reality", false); got != "vless/-/reality/direct" {
 		t.Fatalf("StrategyOf = %q", got)
@@ -1495,5 +1533,277 @@ func TestTheFeedsAreReadVerifiedAndBecomeAPrior(t *testing.T) {
 	}
 	if f := c.Feeds(ctx); f.Disruption != nil {
 		t.Fatal("the feeds outlived Mode B")
+	}
+}
+
+// TestAFeedInFlightAtOffWritesNothingBack: a feed fetch still on its way
+// when Mode B is turned off stores neither the feed, the time of the check
+// nor an error: off is no trace of NX, and no order hint leans on it.
+func TestAFeedInFlightAtOffWritesNothingBack(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	fc.disruption = `{"v":1,"kind":"disruption","hour":3600,"generated_at":4800,"countries":[]}`
+	fc.strategies = fmt.Sprintf(`{"v":1,"kind":"strategies","day":%d,"generated_at":4800,"countries":[{"cc":"IR","cells":[{"asn":197207,"region":"Tehran","strategy":"vless/-/reality/direct","status":"works","confidence":0.9,"success":96,"contributors":"5-9"}]}]}`, hour-hour%86400)
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	// Off is pressed while the cloud is answering the first feed.
+	var off error
+	fc.onFeed = func(*http.Request) { off = c.SetOn(context.Background(), false) }
+	*now = time.Unix(hour+3600+7*60, 0)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if off != nil {
+		t.Fatal(off)
+	}
+	if f := c.Feeds(ctx); f.Disruption != nil || f.Strategies != nil || f.CheckedAt != 0 || f.Error != "" {
+		t.Fatalf("after off, the feeds hold %+v", f)
+	}
+	for _, k := range []string{stateFeedDisruption, stateFeedStrategies, stateFeedChecked, stateFeedErr} {
+		if v := c.state(ctx, k); v != "" {
+			t.Errorf("%s = %q after off", k, v)
+		}
+	}
+	// On again is a consent of its own: its check stores what it reads.
+	fc.onFeed = nil
+	*now = now.Add(time.Hour)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f := c.Feeds(ctx); f.Disruption == nil || f.Strategies == nil || c.Prior(ctx) == nil {
+		t.Fatalf("after on again, the feeds hold %+v", f)
+	}
+}
+
+// TestACloudThatHangsLeavesItsError: when the feeds do not answer within
+// the check's time, the reason is still written, naming the feed.
+func TestACloudThatHangsLeavesItsError(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	old := feedTimeout
+	feedTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { feedTimeout = old })
+	fc.onFeed = func(r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Unix(hour+3600+7*60, 0)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f := c.Feeds(ctx)
+	if !strings.Contains(f.Error, "the disruption feed: ") || !strings.Contains(f.Error, "the strategies feed: ") || f.CheckedAt == 0 {
+		t.Fatalf("after a hang: %+v", f)
+	}
+}
+
+// TestACountryTakenOutIsNotSentFromABatchQueuedAfter: a batch a build
+// queued from the choice of countries it read before the admin took one
+// out is narrowed when it is sent, and dropped when nothing is left.
+func TestACountryTakenOutIsNotSentFromABatchQueuedAfter(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	ru := func(h int64) {
+		t.Helper()
+		if err := c.DB.Create(&model.PathHour{Hour: h, PathCell: model.PathCell{NodeID: 2, Inbound: "vless-reality-sni-www.example.com", ClientASN: 12389, Country: "RU", Network: "tcp"}, PathCounters: model.PathCounters{Accepted: 5, Authed: 5}}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ru(hour)
+	ru(hour + 3600)
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	// Both hours are built with every market and wait: the cloud refuses for now.
+	fc.status = 503
+	*now = time.Unix(hour+2*3600+7*60, 0)
+	_ = c.Tick(ctx)
+	var waiting []Outbox
+	c.DB.Where("sent_at = 0").Order("hour").Find(&waiting)
+	if len(waiting) != 2 || waiting[0].Cells != 8 || waiting[1].Cells != 1 {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	// The choice changes as a build that lost the race would leave it:
+	// stored, with these batches not narrowed.
+	if err := c.put(ctx, stateCountries, "IR"); err != nil {
+		t.Fatal(err)
+	}
+	fc.status = 0
+	*now = now.Add(3 * time.Hour)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.batches) != 1 || fc.batches[0].Hour != hour {
+		t.Fatalf("sent %+v", fc.batches)
+	}
+	for _, x := range fc.batches[0].Cells {
+		if x.CC != "IR" {
+			t.Fatalf("a %s cell was sent after the country was taken out", x.CC)
+		}
+	}
+	if len(fc.batches[0].Cells) != 7 {
+		t.Fatalf("%d cells sent", len(fc.batches[0].Cells))
+	}
+	// The hour with nothing left was dropped, not sent empty.
+	var left int64
+	c.DB.Model(&Outbox{}).Where("sent_at = 0").Count(&left)
+	if left != 0 {
+		t.Fatalf("%d batches still wait", left)
+	}
+	if b, err := c.Sent(ctx, hour); err != nil || len(b.Cells) != 7 {
+		t.Fatalf("the batch as kept = %+v, %v", b, err)
+	}
+}
+
+// TestABatchThatDoesNotReadIsLeftAndTheHoursAfterItGo: an unsent batch
+// whose stored body does not decode is marked never to be retried, with
+// why, and neither the hours behind it nor a change of countries wait on it.
+func TestABatchThatDoesNotReadIsLeftAndTheHoursAfterItGo(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	if err := c.DB.Create(&model.PathHour{Hour: hour + 3600, PathCell: model.PathCell{NodeID: 2, Inbound: "vless-reality-sni-www.example.com", ClientASN: 197207, Country: "IR", Network: "tcp"}, PathCounters: model.PathCounters{Accepted: 5, Authed: 5}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	// Both hours are built and wait: the cloud refuses for now.
+	fc.status = 503
+	*now = time.Unix(hour+2*3600+7*60, 0)
+	_ = c.Tick(ctx)
+	var waiting int64
+	c.DB.Model(&Outbox{}).Where("sent_at = 0").Count(&waiting)
+	if waiting != 2 {
+		t.Fatalf("%d batches wait", waiting)
+	}
+	// The first one's body is damaged where it is stored.
+	if err := c.DB.Model(&Outbox{}).Where("hour = ?", hour).Update("body", []byte("not a batch")).Error; err != nil {
+		t.Fatal(err)
+	}
+	fc.status = 0
+	*now = now.Add(3 * time.Hour)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.batches) != 1 || fc.batches[0].Hour != hour+3600 {
+		t.Fatalf("sent %+v", fc.batches)
+	}
+	var bad Outbox
+	if err := c.DB.Where("hour = ?", hour).First(&bad).Error; err != nil {
+		t.Fatal(err)
+	}
+	if bad.SentAt != 0 || bad.NextAt != neverRetry || bad.Attempts == 0 || !strings.Contains(bad.LastError, "does not read") {
+		t.Fatalf("the damaged batch = attempts %d, next_at %d, sent_at %d, %q", bad.Attempts, bad.NextAt, bad.SentAt, bad.LastError)
+	}
+	// It is not tried again, and taking a country out does not stop at it.
+	attempts := bad.Attempts
+	*now = now.Add(6 * time.Hour)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetCountries(ctx, []string{"IR"}); err != nil {
+		t.Fatalf("the countries could not be changed past a damaged batch: %v", err)
+	}
+	if err := c.DB.Where("hour = ?", hour).First(&bad).Error; err != nil {
+		t.Fatal(err)
+	}
+	if bad.Attempts != attempts || len(fc.batches) != 1 {
+		t.Fatalf("the damaged batch was tried again: attempts %d, %d sent", bad.Attempts, len(fc.batches))
+	}
+}
+
+// TestThePriorReadsTheStoredFeedOnlyWhenItChanges: an order-hint compute
+// reads the short mark kept beside the strategies feed, not the feed; a new
+// feed, a feed stored before the mark was kept, and off are all noticed.
+func TestThePriorReadsTheStoredFeedOnlyWhenItChanges(t *testing.T) {
+	c, _, fc, now := setup(t)
+	ctx := t.Context()
+	day := hour - hour%86400 - 86400
+	feed := func(status string) string {
+		return fmt.Sprintf(`{"v":1,"kind":"strategies","day":%d,"generated_at":4800,"countries":[{"cc":"IR","cells":[{"asn":197207,"region":"Tehran","strategy":"vless/-/reality/direct","status":%q,"confidence":0.9,"success":96,"contributors":"5-9"}]}]}`, day, status)
+	}
+	fc.disruption = `{"v":1,"kind":"disruption","hour":3600,"generated_at":4800,"countries":[]}`
+	fc.strategies = feed("works")
+	*now = time.Unix(hour+60, 0)
+	if err := c.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Unix(hour+3600+7*60, 0)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	works, _ := priorScore("works")
+	blocked, _ := priorScore("blocked")
+	score := func() float64 { return c.Prior(ctx)[197207]["vless/-/reality/direct"] }
+	if score() != works {
+		t.Fatalf("prior = %v", c.Prior(ctx))
+	}
+	// Every state read from here on is noted by its key.
+	var read []string
+	if err := c.DB.Callback().Query().After("gorm:query").Register("test:state_keys", func(tx *gorm.DB) {
+		if tx.Statement.Table == (model.State{}).TableName() {
+			for _, v := range tx.Statement.Vars {
+				if k, ok := v.(string); ok {
+					read = append(read, k)
+				}
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if score() != works {
+		t.Fatal("the prior changed between two reads")
+	}
+	if !slices.Contains(read, stateFeedStrategiesRev) || slices.Contains(read, stateFeedStrategies) {
+		t.Fatalf("an unchanged feed was read again: states read = %v", read)
+	}
+	// The cloud publishes another feed: the next compute reads it.
+	fc.strategies, fc.strategiesETag = feed("blocked"), "s2"
+	*now = now.Add(FeedEvery)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if score() != blocked {
+		t.Fatalf("the new feed was not read: %v", c.Prior(ctx))
+	}
+	// A feed stored by an Insight from before the mark has none: it is still read, and a change of it still seen.
+	if err := c.put(ctx, stateFeedStrategiesRev, ""); err != nil {
+		t.Fatal(err)
+	}
+	if score() != blocked {
+		t.Fatalf("a feed without a mark was not read: %v", c.Prior(ctx))
+	}
+	held := c.state(ctx, stateFeedStrategies)
+	if err := c.put(ctx, stateFeedStrategies, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Prior(ctx); p != nil {
+		t.Fatalf("a feed that is gone still places paths: %v", p)
+	}
+	if err := c.put(ctx, stateFeedStrategies, held); err != nil {
+		t.Fatal(err)
+	}
+	if score() != blocked {
+		t.Fatalf("the feed put back was not read: %v", c.Prior(ctx))
+	}
+	// Off drops the mark with the feed.
+	if err := c.SetOn(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if v := c.state(ctx, stateFeedStrategiesRev); v != "" {
+		t.Fatalf("the mark outlived Mode B: %q", v)
 	}
 }

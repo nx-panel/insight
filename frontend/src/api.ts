@@ -384,6 +384,8 @@ export interface CloudFeed {
   hour: number
   day: number
   networks: FeedNetwork[]
+  // The client countries NX keeps.
+  markets: string[]
 }
 
 export interface CloudState {

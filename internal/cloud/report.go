@@ -43,6 +43,14 @@ type Finding struct {
 	Confidence float64 `json:"confidence"`
 }
 
+// ReportAccepts is the report dialect this Insight reads, said in each
+// report request: 2 is findings narrowed to the servers they hold for
+// (NodeCC, and NodeASN beside a strategy) and throttling with no strategy,
+// the whole network. A caller that does not say so is sent the report
+// without them, since an Insight that cannot word them would show each as
+// the plain finding.
+const ReportAccepts = 2
+
 // Held is the report Insight holds, and what the last check said.
 type Held struct {
 	Report    *Report `json:"report"`
@@ -134,7 +142,7 @@ func (c *Cloud) checkReport(ctx context.Context) error {
 	if r != nil {
 		since = r.ExtractedAt
 	}
-	body, _ := json.Marshal(map[string]int64{"since": since, "ts": c.now().Unix()})
+	body, _ := json.Marshal(map[string]int64{"since": since, "ts": c.now().Unix(), "accepts": ReportAccepts})
 	var answer struct {
 		New         bool   `json:"new"`
 		ExtractedAt int64  `json:"extracted_at"`

@@ -125,7 +125,12 @@ type Cloud struct {
 	lastCheck time.Time
 	checking  bool
 	feedKey   ed25519.PublicKey
-	kick      chan struct{}
+	// priorRev and prior are the strategies feed as last verified and the
+	// mark it was stored under: read again only when the mark changes
+	// (feed.go strategies).
+	priorRev string
+	prior    *StrategiesFeed
+	kick     chan struct{}
 	// ops serialises the switch and the panel calls (lock, unlock): a Put
 	// of the key must not land after the Delete that turning Mode B off
 	// made. A one-slot channel, so a waiter can give up with its context.
@@ -185,6 +190,7 @@ func (c *Cloud) feed() ed25519.PublicKey {
 func (c *Cloud) SetFeedKey(k ed25519.PublicKey) {
 	c.mu.Lock()
 	c.feedKey = k
+	c.priorRev, c.prior = "", nil
 	c.mu.Unlock()
 }
 
@@ -247,9 +253,10 @@ func chooseCountries(named []string) ([]string, error) {
 // SetCountries stores which client countries this install shares. The
 // batches not sent yet are narrowed to the choice at once, in the same
 // transaction: a country taken out is not sent from then on, and a batch
-// left with no cell is dropped. A country put back is shared from the next
-// hour built; the hours already built stay as they are. A post already on
-// its way still lands, as with the switch.
+// left with no cell is dropped. A batch a build queues just after, from the
+// choice it read before, is narrowed when it is sent (send). A country put
+// back is shared from the next hour built; the hours already built stay as
+// they are. A post already on its way still lands, as with the switch.
 func (c *Cloud) SetCountries(ctx context.Context, countries []string) error {
 	keep, err := chooseCountries(countries)
 	if err != nil {
@@ -268,32 +275,48 @@ func (c *Cloud) SetCountries(ctx context.Context, countries []string) error {
 			return err
 		}
 		for _, o := range unsent {
-			b, err := decode(o.Body)
-			if err != nil {
-				return err
-			}
-			cells := slices.DeleteFunc(slices.Clone(b.Cells), func(x Cell) bool { return !slices.Contains(keep, x.CC) })
-			if len(cells) == len(b.Cells) {
-				continue
-			}
-			if len(cells) == 0 {
-				if err := tx.Where("hour = ? AND sent_at = 0", o.Hour).Delete(&Outbox{}).Error; err != nil {
-					return err
-				}
-				continue
-			}
-			b.Cells = cells
-			body, err := encode(*b)
-			if err != nil {
-				return err
-			}
-			if err := tx.Model(&Outbox{}).Where("hour = ? AND sent_at = 0", o.Hour).Updates(map[string]any{"body": body, "cells": len(cells)}).Error; err != nil {
+			// A batch that does not read is never sent (send): it holds no cell to take out.
+			if _, err := narrow(tx, o, keep); err != nil && !errors.Is(err, errUnreadable) {
 				return err
 			}
 		}
 		return nil
 	})
 }
+
+// narrow takes out of an unsent batch every cell of a country not in keep,
+// and drops the batch when none is left. It answers the batch as it now
+// stands, nil for one dropped.
+func narrow(tx *gorm.DB, o Outbox, keep []string) (*Outbox, error) {
+	b, err := decode(o.Body)
+	if err != nil {
+		return nil, fmt.Errorf("the batch of hour %d: %w: %w", o.Hour, errUnreadable, err)
+	}
+	cells := slices.DeleteFunc(slices.Clone(b.Cells), func(x Cell) bool { return !slices.Contains(keep, x.CC) })
+	if len(cells) == len(b.Cells) {
+		return &o, nil
+	}
+	if len(cells) == 0 {
+		if err := tx.Where("hour = ? AND sent_at = 0", o.Hour).Delete(&Outbox{}).Error; err != nil {
+			return nil, fmt.Errorf("the batch of hour %d was not dropped: %w", o.Hour, err)
+		}
+		return nil, nil
+	}
+	b.Cells = cells
+	body, err := encode(*b)
+	if err != nil {
+		return nil, fmt.Errorf("the batch of hour %d was not written again: %w", o.Hour, err)
+	}
+	o.Body, o.Cells = body, len(cells)
+	if err := tx.Model(&Outbox{}).Where("hour = ? AND sent_at = 0", o.Hour).Updates(map[string]any{"body": body, "cells": len(cells)}).Error; err != nil {
+		return nil, fmt.Errorf("the batch of hour %d was not narrowed: %w", o.Hour, err)
+	}
+	return &o, nil
+}
+
+// errUnreadable is a stored batch whose body does not decode: nothing can
+// be sent of it, now or later.
+var errUnreadable = errors.New("its stored body does not read")
 
 // encode is a batch as it is signed and sent: gzipped JSON.
 func encode(b Batch) ([]byte, error) {
@@ -371,7 +394,7 @@ func (c *Cloud) SetOn(ctx context.Context, on bool) error {
 		err := c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// The feeds go with the consent: off is no contact with NX, and
 			// no order hint leans on what NX said before.
-			for _, k := range []string{stateOn, stateBuilt, stateFeedDisruption, stateFeedStrategies, stateFeedChecked, stateFeedErr} {
+			for _, k := range []string{stateOn, stateBuilt, stateFeedDisruption, stateFeedStrategies, stateFeedStrategiesRev, stateFeedChecked, stateFeedErr} {
 				if err := model.PutState(tx, k, ""); err != nil {
 					return err
 				}
@@ -738,8 +761,29 @@ func (c *Cloud) send(ctx context.Context, now time.Time) error {
 		if len(rows) == 0 {
 			continue
 		}
-		o := rows[0]
-		err := c.post(ctx, k, "/v1/batch", o.Body, BatchContext, map[string]string{"Content-Encoding": "gzip"}, nil)
+		// The choice of countries is read again here: a build that read it
+		// before the admin took a country out may have queued this batch
+		// after the outbox was narrowed.
+		left, err := narrow(c.DB.WithContext(ctx), rows[0], c.Countries(ctx))
+		if errors.Is(err, errUnreadable) {
+			// Never sent and never tried again: kept with why, as a batch the
+			// cloud refused for good, and the hours after it still go.
+			log.Printf("cloud: %v: left unsent", err)
+			if err := c.DB.WithContext(ctx).Model(&Outbox{}).Where("hour = ? AND sent_at = 0", h).
+				Updates(map[string]any{"attempts": rows[0].Attempts + 1, "next_at": neverRetry, "last_error": err.Error()}).Error; err != nil {
+				return err
+			}
+			c.errorUnder(ctx, consent, err.Error())
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if left == nil {
+			continue
+		}
+		o := *left
+		err = c.post(ctx, k, "/v1/batch", o.Body, BatchContext, map[string]string{"Content-Encoding": "gzip"}, nil)
 		upd := map[string]any{"attempts": o.Attempts + 1}
 		var se *sendError
 		switch {
@@ -765,11 +809,24 @@ func (c *Cloud) send(ctx context.Context, now time.Time) error {
 }
 
 // errorUnder writes cloud_error only while consent is still the one in
-// force, checked and written in one transaction that holds cloud_on locked:
-// an off since the send began wrote its own (a failed Delete's reason), and
-// a post that finishes after it does not overwrite it.
+// force (putUnder): an off since the send began wrote its own (a failed
+// Delete's reason), and a post that finishes after it does not overwrite it.
 func (c *Cloud) errorUnder(ctx context.Context, consent, msg string) {
-	_ = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	_ = c.putUnder(ctx, consent, stateError, msg)
+}
+
+// putUnder writes a state only while consent is still the one in force,
+// checked and written in one transaction that holds cloud_on locked: what
+// was begun under a consent since withdrawn (an off, or an off and an on)
+// writes nothing after it.
+func (c *Cloud) putUnder(ctx context.Context, consent, key, value string) error {
+	return c.putAllUnder(ctx, consent, [2]string{key, value})
+}
+
+// putAllUnder is putUnder for several states (key, value) that change
+// together: all of them or none.
+func (c *Cloud) putAllUnder(ctx context.Context, consent string, states ...[2]string) error {
+	return c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var on model.State
 		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Where("key = ?", stateOn).Limit(1).Find(&on).Error; err != nil {
 			return err
@@ -777,7 +834,12 @@ func (c *Cloud) errorUnder(ctx context.Context, consent, msg string) {
 		if on.Value != consent {
 			return nil
 		}
-		return model.PutState(tx, stateError, msg)
+		for _, s := range states {
+			if err := model.PutState(tx, s[0], s[1]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

@@ -94,7 +94,8 @@ func TestTheFeedIsReadForThisPanelsNetworks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v struct {
-		Hour     int64 `json:"hour"`
+		Hour     int64    `json:"hour"`
+		Markets  []string `json:"markets"`
 		Networks []struct {
 			ASN        uint32           `json:"asn"`
 			Disruption []map[string]any `json:"disruption"`
@@ -107,5 +108,9 @@ func TestTheFeedIsReadForThisPanelsNetworks(t *testing.T) {
 	}
 	if v.Hour != 7200 || len(v.Networks) != 1 || v.Networks[0].ASN != 44244 || len(v.Networks[0].Disruption) != 1 || len(v.Networks[0].Strategies) != 1 || !slices.Equal(v.Networks[0].Lacking, []string{"trojan/ws/tls/cdn"}) {
 		t.Fatalf("feed = %+v", v)
+	}
+	// The page names the countries NX keeps from the answer, not from a list of its own.
+	if !slices.Equal(v.Markets, cloud.Markets) {
+		t.Fatalf("markets = %v", v.Markets)
 	}
 }

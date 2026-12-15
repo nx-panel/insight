@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -56,6 +57,8 @@ type feedView struct {
 	Hour         int64         `json:"hour"`
 	Day          int64         `json:"day"`
 	Networks     []feedNetwork `json:"networks"`
+	// Markets are the client countries NX keeps, as the page names them.
+	Markets []string `json:"markets"`
 }
 
 // feedNetworks is how many of this panel's busiest client networks the page shows.
@@ -69,7 +72,7 @@ func (s *Server) handleCloudFeed(w http.ResponseWriter, r *http.Request, _ model
 		return
 	}
 	f := s.cloud.Feeds(r.Context())
-	v := feedView{CheckedAt: f.CheckedAt, Error: f.Error, LicensedOnly: f.LicensedOnly, Networks: []feedNetwork{}}
+	v := feedView{CheckedAt: f.CheckedAt, Error: f.Error, LicensedOnly: f.LicensedOnly, Networks: []feedNetwork{}, Markets: cloud.Markets}
 	var mine []struct {
 		ClientASN uint32
 		Accepted  uint64
@@ -85,7 +88,10 @@ func (s *Server) handleCloudFeed(w http.ResponseWriter, r *http.Request, _ model
 	if s.ingest != nil {
 		names := map[uint]string{}
 		var nodes []model.NodeNetinfo
-		_ = s.db.WithContext(r.Context()).Find(&nodes).Error
+		if err := s.db.WithContext(r.Context()).Find(&nodes).Error; err != nil {
+			serverError(w, fmt.Errorf("the nodes' names: %w", err))
+			return
+		}
 		for _, n := range nodes {
 			names[n.NodeID] = n.Name
 		}

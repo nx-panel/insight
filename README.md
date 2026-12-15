@@ -66,7 +66,8 @@ it. A report carries how many operators it pools as a range (`1-4`,
 `5-9`, `10+`), never counts; a panel without a licence receives outages
 and throttling only. Insight
 asks for a newer report when it starts and when you open the page,
-sending the time of the report it holds.
+sending the time of the report it holds and which kinds of finding this
+version can word, so an older Insight is not sent one it would misread.
 
 Beside the report, NX publishes two feeds of counts, signed with the same
 key: each operator's reading counts once, and a cell is published only
