@@ -379,6 +379,20 @@ const en = {
     disablePassword: 'Your password, to turn it off',
     disabled: 'Two-factor sign-in is off.',
   },
+  ordering: {
+    intro:
+      'Insight puts the links that work first in each user’s subscription, per client network. Turned off, subscriptions keep the panel’s own order — each inbound’s order in subscriptions — as if Insight were not installed; the reports, the alerts and the NX network go on.',
+    on: 'Order subscriptions by what works',
+    leaveTitle: 'Left out of the ordering',
+    leaveIntro:
+      'A node or inbound left out is not ranked: the panel puts it after the links Insight ranks, in its own order. Use it for a node about to move, or an inbound you keep where it is on purpose.',
+    nodes: 'Nodes',
+    inbounds: 'Inbounds',
+    node: 'Node {id}',
+    none: 'None',
+    save: 'Save',
+    saved: 'Saved',
+  },
   settings: {
     title: 'Settings',
     tabs: {
@@ -387,6 +401,7 @@ const en = {
       metrics: 'Prometheus',
       account: 'Account',
       install: 'Installation',
+      ordering: 'Ordering',
     },
     alertsIntro:
       'Every alert is kept and listed on the Alerts page. With a Telegram or Bale bot and a chat, each is also sent there, in the language chosen here.',
@@ -856,6 +871,20 @@ const fa: Messages = {
     disablePassword: 'رمزتان، برای خاموش کردن',
     disabled: 'ورود دومرحله‌ای خاموش شد.',
   },
+  ordering: {
+    intro:
+      'Insight لینک‌هایی را که کار می‌کنند، برای هر شبکهٔ کاربر، اول اشتراک می‌گذارد. خاموش که باشد، اشتراک‌ها ترتیب خود پنل را نگه می‌دارند — ترتیبی که هر inbound در اشتراک دارد — انگار Insight نصب نیست؛ گزارش‌ها، هشدارها و شبکهٔ NX ادامه دارند.',
+    on: 'مرتب‌سازی اشتراک بر اساس آنچه کار می‌کند',
+    leaveTitle: 'بیرون از مرتب‌سازی',
+    leaveIntro:
+      'نود یا inboundی که بیرون گذاشته شود رتبه نمی‌گیرد: پنل آن را بعد از لینک‌هایی که Insight رتبه داده، به ترتیب خودش می‌گذارد. برای نودی که قرار است جابه‌جا شود، یا inboundی که عمداً سر جایش نگه می‌دارید.',
+    nodes: 'نودها',
+    inbounds: 'Inboundها',
+    node: 'نود {id}',
+    none: 'هیچ',
+    save: 'ذخیره',
+    saved: 'ذخیره شد',
+  },
   settings: {
     title: 'تنظیمات',
     tabs: {
@@ -864,6 +893,7 @@ const fa: Messages = {
       metrics: 'Prometheus',
       account: 'حساب',
       install: 'نصب',
+      ordering: 'مرتب‌سازی',
     },
     alertsIntro:
       'هر هشدار نگه داشته می‌شود و در صفحهٔ هشدارها می‌آید. با یک ربات تلگرام یا بله و یک گفتگو، هر کدام به زبانی که اینجا انتخاب می‌کنید آنجا هم فرستاده می‌شود.',
@@ -1332,6 +1362,20 @@ const ru: Messages = {
     disablePassword: 'Ваш пароль, чтобы выключить',
     disabled: 'Двухфакторный вход выключен.',
   },
+  ordering: {
+    intro:
+      'Insight ставит рабочие ссылки первыми в подписке каждого пользователя, для каждой клиентской сети. Если выключить, подписки сохраняют собственный порядок панели — порядок каждого inbound в подписках, — как будто Insight не установлен; отчёты, оповещения и сеть NX продолжают работать.',
+    on: 'Упорядочивать подписки по тому, что работает',
+    leaveTitle: 'Вне упорядочивания',
+    leaveIntro:
+      'Узел или inbound вне упорядочивания не ранжируется: панель ставит его после ссылок, ранжированных Insight, в собственном порядке. Для узла, который скоро переедет, или inbound, который вы намеренно держите на месте.',
+    nodes: 'Узлы',
+    inbounds: 'Inbound',
+    node: 'Узел {id}',
+    none: 'Нет',
+    save: 'Сохранить',
+    saved: 'Сохранено',
+  },
   settings: {
     title: 'Настройки',
     tabs: {
@@ -1340,6 +1384,7 @@ const ru: Messages = {
       metrics: 'Prometheus',
       account: 'Учётная запись',
       install: 'Установка',
+      ordering: 'Порядок',
     },
     alertsIntro:
       'Каждое оповещение сохраняется и показано на странице оповещений. С ботом Telegram или Bale и чатом каждое отправляется и туда, на выбранном здесь языке.',
@@ -1787,6 +1832,20 @@ const zh: Messages = {
     disablePassword: '输入密码以关闭',
     disabled: '两步验证登录已关闭。',
   },
+  ordering: {
+    intro:
+      'Insight 按客户网络把可用的链接排在每个用户订阅的前面。关闭后，订阅保持面板自己的顺序——每个入站在订阅中的顺序——就像未安装 Insight 一样；报告、告警和 NX 网络照常运行。',
+    on: '按可用性排序订阅',
+    leaveTitle: '不参与排序',
+    leaveIntro:
+      '不参与排序的节点或入站不会被排名：面板会把它放在 Insight 排名的链接之后，按面板自己的顺序。适用于即将迁移的节点，或您有意保持位置的入站。',
+    nodes: '节点',
+    inbounds: '入站',
+    node: '节点 {id}',
+    none: '无',
+    save: '保存',
+    saved: '已保存',
+  },
   settings: {
     title: '设置',
     tabs: {
@@ -1795,6 +1854,7 @@ const zh: Messages = {
       metrics: 'Prometheus',
       account: '账户',
       install: '安装',
+      ordering: '排序',
     },
     alertsIntro:
       '每条告警都会保存并列在告警页面。配置了 Telegram 或 Bale 机器人和聊天后，每条还会以此处选择的语言发送到那里。',

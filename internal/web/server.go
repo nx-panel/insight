@@ -25,6 +25,7 @@ import (
 	"github.com/nx-panel/insight/internal/cloud"
 	"github.com/nx-panel/insight/internal/config"
 	"github.com/nx-panel/insight/internal/detect"
+	"github.com/nx-panel/insight/internal/hints"
 	"github.com/nx-panel/insight/internal/ingest"
 	"github.com/nx-panel/insight/internal/metrics"
 	"github.com/nx-panel/insight/internal/model"
@@ -53,6 +54,7 @@ type Server struct {
 	countries []string
 	settings  *settings.Live
 	alerts    *alert.Live
+	hints     *hints.Hints
 	// tested and forced hold back the Telegram test and the report check.
 	tested, forced gate
 
@@ -85,6 +87,8 @@ type Parts struct {
 	// they configure; nil for none (the install's options, unchangeable).
 	Settings *settings.Live
 	Alerts   *alert.Live
+	// Hints pushes the subscription ordering; nil for none.
+	Hints *hints.Hints
 }
 
 // New wires the server; spa is the built admin web, nil for none.
@@ -94,7 +98,7 @@ func New(gdb *gorm.DB, a *addon.Addon, cfg config.Config, version string, spa fs
 		logins:  auth.NewLimiter(5, 10*time.Minute),
 		pending: map[string]pendingLogin{}, enrol: map[uint]string{},
 		ingest: p.Ingest, detect: p.Detect, net: p.Net, ai: p.AI, tunnels: p.Tunnels, cloud: p.Cloud, countries: p.Countries,
-		settings: p.Settings, alerts: p.Alerts,
+		settings: p.Settings, alerts: p.Alerts, hints: p.Hints,
 	}
 	proxies, err := web.ParseProxies(cfg.TrustedProxies)
 	if err != nil {

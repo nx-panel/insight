@@ -23,6 +23,7 @@ import {
 } from '../api'
 import { countryName, num } from '../format'
 import Security from './Security.vue'
+import Ordering from './Ordering.vue'
 
 // Everything the admin changes while Insight runs: where alerts go and in
 // which language, the AI model, the metrics token, the account — and, to
@@ -34,7 +35,7 @@ const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 
-const tabs = ['alerts', 'ai', 'metrics', 'account', 'install'] as const
+const tabs = ['alerts', 'ai', 'ordering', 'metrics', 'account', 'install'] as const
 type TabName = (typeof tabs)[number]
 const tab = ref<TabName>(
   tabs.includes(route.query.tab as TabName) ? (route.query.tab as TabName) : 'alerts',
@@ -226,6 +227,9 @@ const install = computed(() => {
       <TabList>
         <Tab value="alerts"><i class="pi pi-bell" /> {{ t('settings.tabs.alerts') }}</Tab>
         <Tab value="ai"><i class="pi pi-sparkles" /> {{ t('settings.tabs.ai') }}</Tab>
+        <Tab value="ordering"
+          ><i class="pi pi-sort-amount-down" /> {{ t('settings.tabs.ordering') }}</Tab
+        >
         <Tab value="metrics"><i class="pi pi-chart-line" /> {{ t('settings.tabs.metrics') }}</Tab>
         <Tab value="account"><i class="pi pi-shield" /> {{ t('settings.tabs.account') }}</Tab>
         <Tab value="install"><i class="pi pi-server" /> {{ t('settings.tabs.install') }}</Tab>
@@ -457,6 +461,10 @@ const install = computed(() => {
               />
             </div>
           </form>
+        </TabPanel>
+
+        <TabPanel value="ordering">
+          <Ordering />
         </TabPanel>
 
         <TabPanel value="account">

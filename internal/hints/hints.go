@@ -99,6 +99,10 @@ type Hints struct {
 	last     map[uint32]Group // what was pushed, per ASN
 	hash     string
 	pushedAt time.Time
+	// cleared is an empty document pushed since ordering was turned off:
+	// the panel's own order is back, and nothing more is pushed until it is
+	// on again.
+	cleared bool
 }
 
 func (h *Hints) now() time.Time {
@@ -172,6 +176,35 @@ func (h *Hints) Compute(ctx context.Context) (Document, error) {
 		perASN[k.ASN][k.Node] = mergeTag(perASN[k.ASN][k.Node], scored{k.Inbound, -1})
 	}
 	h.addPrior(ctx, perASN)
+	// What the admin left out of the ordering is not ranked, its own
+	// numbers and the feed's alike: the panel puts it after what is.
+	o, err := LoadOrdering(ctx, h.DB)
+	if err != nil {
+		return Document{}, err
+	}
+	leaveNodes, leaveTags := o.leaves()
+	for asn, nodes := range perASN {
+		for id, ins := range nodes {
+			if leaveNodes[id] {
+				delete(nodes, id)
+				continue
+			}
+			kept := ins[:0]
+			for _, in := range ins {
+				if !leaveTags[in.tag] {
+					kept = append(kept, in)
+				}
+			}
+			if len(kept) == 0 {
+				delete(nodes, id)
+				continue
+			}
+			nodes[id] = kept
+		}
+		if len(nodes) == 0 {
+			delete(perASN, asn)
+		}
+	}
 	h.mu.Lock()
 	last := h.last
 	h.mu.Unlock()
@@ -192,7 +225,7 @@ func (h *Hints) Compute(ctx context.Context) (Document, error) {
 	// since Insight started) gets none now either.
 	for asn := range outages {
 		if g, ok := last[asn]; ok {
-			groups[asn] = g
+			groups[asn] = leaveOut(g, leaveNodes, leaveTags)
 			want[asn] = true
 		}
 	}
@@ -347,7 +380,9 @@ func settle[T comparable](prev, items []T, score map[T]float64, less func(a, b T
 
 // Push computes the document and PUTs it when it changed, or when the one
 // pushed is due to be extended. Nothing to order pushes nothing: the last
-// document expires by itself.
+// document expires by itself. With ordering turned off it PUTs one empty
+// document, so the panel's own order is back at once rather than when the
+// last one lapses, and then nothing until ordering is on again.
 func (h *Hints) Push(ctx context.Context) error {
 	if h.Panel == nil {
 		return nil
@@ -356,6 +391,16 @@ func (h *Hints) Push(ctx context.Context) error {
 	if client == nil {
 		return nil
 	}
+	o, err := LoadOrdering(ctx, h.DB)
+	if err != nil {
+		return err
+	}
+	if o.Off {
+		return h.clear(ctx, client)
+	}
+	h.mu.Lock()
+	h.cleared = false
+	h.mu.Unlock()
 	doc, err := h.Compute(ctx)
 	if err != nil {
 		return err
@@ -383,6 +428,26 @@ func (h *Hints) Push(ctx context.Context) error {
 	h.hash, h.pushedAt, h.last = hash, h.now(), last
 	h.mu.Unlock()
 	log.Printf("hints: pushed %d groups", len(doc.Groups))
+	return nil
+}
+
+// clear PUTs an empty document once, with an hour's life: the panel then
+// orders every subscription its own way.
+func (h *Hints) clear(ctx context.Context, client Putter) error {
+	h.mu.Lock()
+	done := h.cleared
+	h.mu.Unlock()
+	if done {
+		return nil
+	}
+	empty := Document{V: 1, ExpiresAt: h.now().Add(time.Hour).Unix(), Groups: []Group{}}
+	if err := client.Put(ctx, "/subscriptions/order-hints", empty, nil); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.cleared, h.hash, h.last, h.pushedAt = true, "", nil, time.Time{}
+	h.mu.Unlock()
+	log.Printf("hints: ordering off, the panel's own order is back")
 	return nil
 }
 

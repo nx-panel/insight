@@ -283,7 +283,7 @@ func run() error {
 			spa = sub
 		}
 	}
-	app := web.New(gdb, a, cfg, a.Manifest().Version, spa, web.Parts{Ingest: in, Detect: det, Net: net, AI: brain, Countries: cfg.RegionCountries, Tunnels: tw, Cloud: nx, Settings: live, Alerts: tg})
+	app := web.New(gdb, a, cfg, a.Manifest().Version, spa, web.Parts{Ingest: in, Detect: det, Net: net, AI: brain, Countries: cfg.RegionCountries, Tunnels: tw, Cloud: nx, Settings: live, Alerts: tg, Hints: hint})
 	srv := &http.Server{
 		Addr: cfg.Addr(), Handler: app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,

@@ -30,6 +30,7 @@ func (s *Server) mountData(mux *http.ServeMux) {
 	s.mountAI(mux)
 	s.mountCloud(mux)
 	s.mountSettings(mux)
+	s.mountOrdering(mux)
 }
 
 // endpointView is one endpoint's suspicion (detect.Suspicion) with whether

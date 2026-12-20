@@ -443,6 +443,18 @@ export interface SettingsInput {
   clearMetricsToken: boolean
 }
 
+// The subscription ordering: on unless off; the nodes and inbound tags
+// left out of it; and, to pick from, those seen in the last week.
+export interface Ordering {
+  off: boolean
+  leaveNodes: number[]
+  leaveInbounds: string[]
+}
+export interface OrderingState extends Ordering {
+  seenNodes: number[]
+  seenInbounds: string[]
+}
+
 export const api = {
   login: (username: string, password: string) =>
     call<Me | { mfa: true; token: string }>('POST', '/login', { username, password }),
@@ -477,5 +489,7 @@ export const api = {
   settings: () => call<Settings>('GET', '/settings'),
   saveSettings: (s: SettingsInput) => call<Settings>('PUT', '/settings', s),
   resetSettings: () => call<Settings>('DELETE', '/settings'),
+  ordering: () => call<OrderingState>('GET', '/ordering'),
+  saveOrdering: (o: Ordering) => call<OrderingState>('PUT', '/ordering', o),
   testTelegram: () => call<{ sent: boolean }>('POST', '/settings/telegram/test'),
 }
