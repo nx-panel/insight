@@ -5,7 +5,7 @@ import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import MultiSelect from 'primevue/multiselect'
-import { api, type OrderingState } from '../api'
+import { api, type NodeInfo, type OrderingState } from '../api'
 
 // The subscription ordering: whether Insight orders the panel's
 // subscriptions by what works, and the nodes and inbounds it leaves out.
@@ -15,6 +15,7 @@ const st = ref<OrderingState>()
 const on = ref(true)
 const nodes = ref<number[]>([])
 const inbounds = ref<string[]>([])
+const names = ref<NodeInfo[]>([])
 const busy = ref(false)
 
 function take(o: OrderingState) {
@@ -25,6 +26,7 @@ function take(o: OrderingState) {
 }
 async function load() {
   try {
+    names.value = await api.nodes().catch(() => [])
     take(await api.ordering())
   } catch (e) {
     toast.add({
@@ -40,14 +42,22 @@ onMounted(load)
 async function save() {
   busy.value = true
   try {
-    take(
-      await api.saveOrdering({
-        off: !on.value,
-        leaveNodes: nodes.value,
-        leaveInbounds: inbounds.value,
-      }),
-    )
-    toast.add({ severity: 'success', summary: t('ordering.saved'), life: 3000 })
+    const saved = await api.saveOrdering({
+      off: !on.value,
+      leaveNodes: nodes.value,
+      leaveInbounds: inbounds.value,
+    })
+    take(saved)
+    if (saved.pushError) {
+      toast.add({
+        severity: 'warn',
+        summary: t('ordering.notSent'),
+        detail: saved.pushError,
+        life: 10000,
+      })
+    } else {
+      toast.add({ severity: 'success', summary: t('ordering.saved'), life: 3000 })
+    }
   } catch (e) {
     toast.add({
       severity: 'error',
@@ -59,12 +69,14 @@ async function save() {
     busy.value = false
   }
 }
+const nodeName = (id: number) =>
+  names.value.find((n) => n.nodeId === id)?.name || t('matrix.node', { id })
 // A left-out node or tag no longer seen is still offered, so it can be
 // taken off the list.
 const nodeOptions = () =>
   [...new Set([...(st.value?.seenNodes || []), ...nodes.value])]
     .toSorted((a, b) => a - b)
-    .map((id) => ({ value: id, label: t('ordering.node', { id }) }))
+    .map((id) => ({ value: id, label: nodeName(id) }))
 const inboundOptions = () =>
   [...new Set([...(st.value?.seenInbounds || []), ...inbounds.value])].toSorted()
 </script>

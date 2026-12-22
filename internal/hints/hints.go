@@ -95,13 +95,22 @@ type Hints struct {
 	Prior      func(ctx context.Context) map[uint32]map[string]float64
 	Strategies func() map[uint]map[string]string
 
+	// pushing is held over a whole Push: the flush and the settings page
+	// both push, and a ranked document still on its way when ordering is
+	// turned off must reach the panel before the empty one, not after it.
+	pushing sync.Mutex
+
 	mu       sync.Mutex
 	last     map[uint32]Group // what was pushed, per ASN
 	hash     string
 	pushedAt time.Time
-	// cleared is an empty document pushed since ordering was turned off:
-	// the panel's own order is back, and nothing more is pushed until it is
-	// on again.
+	// left is what was left out when this run last looked, and leftKnown
+	// that it has: the lists found at the start are what the panel's
+	// document already leaves out, not a change to take back.
+	left      string
+	leftKnown bool
+	// cleared is an empty document pushed since the last ranked one: the
+	// panel's own order is back, and there is nothing to take back.
 	cleared bool
 }
 
@@ -225,7 +234,10 @@ func (h *Hints) Compute(ctx context.Context) (Document, error) {
 	// since Insight started) gets none now either.
 	for asn := range outages {
 		if g, ok := last[asn]; ok {
-			groups[asn] = leaveOut(g, leaveNodes, leaveTags)
+			if g = leaveOut(g, leaveNodes, leaveTags); len(g.Order.Nodes) < 2 {
+				continue // as above: nothing left to order
+			}
+			groups[asn] = g
 			want[asn] = true
 		}
 	}
@@ -382,11 +394,15 @@ func settle[T comparable](prev, items []T, score map[T]float64, less func(a, b T
 // pushed is due to be extended. Nothing to order pushes nothing: the last
 // document expires by itself. With ordering turned off it PUTs one empty
 // document, so the panel's own order is back at once rather than when the
-// last one lapses, and then nothing until ordering is on again.
+// last one lapses, and then nothing until ordering is on again. The same
+// when the left-out lists changed and leave nothing to order: the last
+// document still ranks what was just left out.
 func (h *Hints) Push(ctx context.Context) error {
 	if h.Panel == nil {
 		return nil
 	}
+	h.pushing.Lock()
+	defer h.pushing.Unlock()
 	client := h.Panel()
 	if client == nil {
 		return nil
@@ -398,14 +414,15 @@ func (h *Hints) Push(ctx context.Context) error {
 	if o.Off {
 		return h.clear(ctx, client)
 	}
-	h.mu.Lock()
-	h.cleared = false
-	h.mu.Unlock()
+	changed := h.look(o) != o.leftKey()
 	doc, err := h.Compute(ctx)
 	if err != nil {
 		return err
 	}
 	if len(doc.Groups) == 0 {
+		if changed {
+			return h.clear(ctx, client)
+		}
 		return nil
 	}
 	raw, _ := json.Marshal(doc.Groups)
@@ -417,6 +434,11 @@ func (h *Hints) Push(ctx context.Context) error {
 	if fresh {
 		return nil
 	}
+	// Not after the answer: a document the panel took whose answer was lost
+	// is one there to take back.
+	h.mu.Lock()
+	h.cleared = false
+	h.mu.Unlock()
 	if err := client.Put(ctx, "/subscriptions/order-hints", doc, nil); err != nil {
 		return err
 	}
@@ -425,10 +447,32 @@ func (h *Hints) Push(ctx context.Context) error {
 		last[g.ASN] = g
 	}
 	h.mu.Lock()
-	h.hash, h.pushedAt, h.last = hash, h.now(), last
+	h.hash, h.pushedAt, h.last, h.left = hash, h.now(), last, o.leftKey()
 	h.mu.Unlock()
 	log.Printf("hints: pushed %d groups", len(doc.Groups))
 	return nil
+}
+
+// Look notes the left-out lists as they are now, unless this run has
+// already: called before they are changed, so the first push after the
+// change sees that it is one.
+func (h *Hints) Look(ctx context.Context) error {
+	o, err := LoadOrdering(ctx, h.DB)
+	if err == nil {
+		h.look(o)
+	}
+	return err
+}
+
+// look is what was left out when this run last looked: o's own lists the
+// first time.
+func (h *Hints) look(o Ordering) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.leftKnown {
+		h.left, h.leftKnown = o.leftKey(), true
+	}
+	return h.left
 }
 
 // clear PUTs an empty document once, with an hour's life: the panel then
@@ -447,7 +491,7 @@ func (h *Hints) clear(ctx context.Context, client Putter) error {
 	h.mu.Lock()
 	h.cleared, h.hash, h.last, h.pushedAt = true, "", nil, time.Time{}
 	h.mu.Unlock()
-	log.Printf("hints: ordering off, the panel's own order is back")
+	log.Printf("hints: nothing ordered, the panel's own order is back")
 	return nil
 }
 

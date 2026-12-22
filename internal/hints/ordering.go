@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
@@ -15,7 +16,8 @@ import (
 // panel's own order, as if Insight were not installed: the reports, the
 // alerts and Mode B go on. LeaveNodes (by id) and LeaveInbounds (by tag)
 // are left out of the ranks: the panel puts what is not ranked after what
-// is, in its own order.
+// is, in its own order — an inbound left out of a node that is still
+// ranked, after that node's ranked inbounds.
 type Ordering struct {
 	Off           bool     `json:"off"`
 	LeaveNodes    []uint   `json:"leaveNodes"`
@@ -92,27 +94,38 @@ func (o Ordering) leaves() (map[uint]bool, map[string]bool) {
 	return nodes, tags
 }
 
-// leaveOut takes the left-out nodes and inbounds out of a group's order.
+// leftKey names the two lists, "" for both empty.
+func (o Ordering) leftKey() string {
+	if len(o.LeaveNodes) == 0 && len(o.LeaveInbounds) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal([]any{o.LeaveNodes, o.LeaveInbounds})
+	return string(raw)
+}
+
+// leaveOut takes the left-out nodes and inbounds out of a group's order, a
+// node with every inbound left out included.
 func leaveOut(g Group, nodes map[uint]bool, tags map[string]bool) Group {
 	if len(nodes) == 0 && len(tags) == 0 {
 		return g
 	}
 	out := Group{ASN: g.ASN, CIDRs: g.CIDRs, Order: Order{Nodes: []uint{}, Inbounds: map[string][]string{}}}
 	for _, id := range g.Order.Nodes {
-		if !nodes[id] {
-			out.Order.Nodes = append(out.Order.Nodes, id)
+		if nodes[id] {
+			continue
 		}
-	}
-	for key, list := range g.Order.Inbounds {
+		key := strconv.FormatUint(uint64(id), 10)
 		kept := []string{}
-		for _, t := range list {
+		for _, t := range g.Order.Inbounds[key] {
 			if !tags[t] {
 				kept = append(kept, t)
 			}
 		}
-		if len(kept) > 0 {
-			out.Order.Inbounds[key] = kept
+		if len(kept) == 0 {
+			continue
 		}
+		out.Order.Nodes = append(out.Order.Nodes, id)
+		out.Order.Inbounds[key] = kept
 	}
 	return out
 }

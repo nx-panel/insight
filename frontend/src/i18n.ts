@@ -385,13 +385,13 @@ const en = {
     on: 'Order subscriptions by what works',
     leaveTitle: 'Left out of the ordering',
     leaveIntro:
-      'A node or inbound left out is not ranked: the panel puts it after the links Insight ranks, in its own order. Use it for a node about to move, or an inbound you keep where it is on purpose.',
+      'A node left out is not ranked: the panel puts its links after the ones Insight ranks, in its own order. An inbound left out comes after its node’s ranked inbounds and still moves with that node. Use it for a node about to move, or an inbound that should not lead its node.',
     nodes: 'Nodes',
     inbounds: 'Inbounds',
-    node: 'Node {id}',
     none: 'None',
     save: 'Save',
     saved: 'Saved',
+    notSent: 'Saved, but the panel does not have it yet; Insight tries again every few minutes',
   },
   settings: {
     title: 'Settings',
@@ -877,13 +877,13 @@ const fa: Messages = {
     on: 'مرتب‌سازی اشتراک بر اساس آنچه کار می‌کند',
     leaveTitle: 'بیرون از مرتب‌سازی',
     leaveIntro:
-      'نود یا inboundی که بیرون گذاشته شود رتبه نمی‌گیرد: پنل آن را بعد از لینک‌هایی که Insight رتبه داده، به ترتیب خودش می‌گذارد. برای نودی که قرار است جابه‌جا شود، یا inboundی که عمداً سر جایش نگه می‌دارید.',
+      'نودی که بیرون گذاشته شود رتبه نمی‌گیرد: پنل لینک‌هایش را بعد از لینک‌هایی که Insight رتبه داده، به ترتیب خودش می‌گذارد. inboundی که بیرون گذاشته شود بعد از inboundهای رتبه‌دار همان نود می‌آید و همچنان با آن نود جابه‌جا می‌شود. برای نودی که قرار است جابه‌جا شود، یا inboundی که نباید اول نودش باشد.',
     nodes: 'نودها',
     inbounds: 'Inboundها',
-    node: 'نود {id}',
     none: 'هیچ',
     save: 'ذخیره',
     saved: 'ذخیره شد',
+    notSent: 'ذخیره شد، ولی هنوز به پنل نرسیده؛ Insight هر چند دقیقه دوباره می‌فرستد',
   },
   settings: {
     title: 'تنظیمات',
@@ -1368,13 +1368,14 @@ const ru: Messages = {
     on: 'Упорядочивать подписки по тому, что работает',
     leaveTitle: 'Вне упорядочивания',
     leaveIntro:
-      'Узел или inbound вне упорядочивания не ранжируется: панель ставит его после ссылок, ранжированных Insight, в собственном порядке. Для узла, который скоро переедет, или inbound, который вы намеренно держите на месте.',
+      'Узел вне упорядочивания не ранжируется: панель ставит его ссылки после ранжированных Insight, в собственном порядке. Inbound вне упорядочивания идёт после ранжированных inbound своего узла и по-прежнему перемещается вместе с узлом. Для узла, который скоро переедет, или inbound, который не должен быть первым на своём узле.',
     nodes: 'Узлы',
     inbounds: 'Inbound',
-    node: 'Узел {id}',
     none: 'Нет',
     save: 'Сохранить',
     saved: 'Сохранено',
+    notSent:
+      'Сохранено, но панель ещё не получила изменение; Insight повторяет попытку каждые несколько минут',
   },
   settings: {
     title: 'Настройки',
@@ -1838,13 +1839,13 @@ const zh: Messages = {
     on: '按可用性排序订阅',
     leaveTitle: '不参与排序',
     leaveIntro:
-      '不参与排序的节点或入站不会被排名：面板会把它放在 Insight 排名的链接之后，按面板自己的顺序。适用于即将迁移的节点，或您有意保持位置的入站。',
+      '不参与排序的节点不会被排名：面板会把它的链接放在 Insight 排名的链接之后，按面板自己的顺序。不参与排序的入站排在其所在节点已排名的入站之后，并仍随该节点移动。适用于即将迁移的节点，或不应排在其节点首位的入站。',
     nodes: '节点',
     inbounds: '入站',
-    node: '节点 {id}',
     none: '无',
     save: '保存',
     saved: '已保存',
+    notSent: '已保存，但面板尚未收到；Insight 会每隔几分钟重试',
   },
   settings: {
     title: '设置',

@@ -8,8 +8,9 @@ retransmits. It warns when a path is blocked, an endpoint is being probed
 or a tunnel between your nodes has no link (and then does not blame the
 relay's inbounds for it), and can put the links that work first in each
 user's subscription. That ordering has its own switch on the Settings page
-(off, subscriptions keep the panel's own order), and nodes or inbounds you
-leave out of it are not ranked: the panel puts them after the ranked links.
+(off, subscriptions keep the panel's own order). A node you leave out of it
+is not ranked, and the panel puts its links after the ranked ones; an
+inbound you leave out comes after its node's ranked inbounds.
 
 Optionally, your own AI model — any OpenAI-compatible API with your key, or
 Ollama on your server — reads the paths once a day, and after each alert,

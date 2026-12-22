@@ -444,7 +444,8 @@ export interface SettingsInput {
 }
 
 // The subscription ordering: on unless off; the nodes and inbound tags
-// left out of it; and, to pick from, those seen in the last week.
+// left out of it; and, to pick from, those Insight knows. pushError is why
+// the panel does not have a saved change yet.
 export interface Ordering {
   off: boolean
   leaveNodes: number[]
@@ -453,6 +454,7 @@ export interface Ordering {
 export interface OrderingState extends Ordering {
   seenNodes: number[]
   seenInbounds: string[]
+  pushError?: string
 }
 
 export const api = {
