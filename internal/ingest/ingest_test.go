@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -798,4 +800,52 @@ func TestARefusalIsCountedAndAddsUpOnOlderRows(t *testing.T) {
 	if got.Accepted != 8 || got.Authed != 5 || got.Refused != 3 {
 		t.Fatalf("row = %+v", got.PathCounters)
 	}
+}
+
+// TestUnlistedNeedsThePanelsOwnAnswer: an inbound is unlisted only by a poll
+// that worked, lately, and lists the node without it (or not the node at
+// all); a failed poll, an old answer and a panel that lists no nodes or no
+// inbounds say nothing. The remark comes with the list when the panel has it.
+func TestUnlistedNeedsThePanelsOwnAnswer(t *testing.T) {
+	now := time.Now()
+	in := &Ingest{Now: func() time.Time { return now }}
+	check := func(what string, want map[string]bool) {
+		t.Helper()
+		gone := in.Unlisted()
+		for path, w := range want {
+			node, tag := uint(1), path
+			if n, rest, ok := strings.Cut(path, "/"); ok {
+				id, _ := strconv.Atoi(n)
+				node, tag = uint(id), rest
+			}
+			if got := gone(node, tag); got != w {
+				t.Errorf("%s: %s unlisted = %v, want %v", what, path, got, w)
+			}
+		}
+	}
+	take := func(body string) {
+		t.Helper()
+		var p page
+		if err := json.Unmarshal([]byte(body), &p); err != nil {
+			t.Fatal(err)
+		}
+		in.take(p)
+	}
+	nothing := map[string]bool{"1/a": false, "1/old": false, "9/a": false}
+	check("before a poll", nothing)
+	take(`{"active":true}`)
+	check("a panel that lists no nodes", nothing)
+	take(`{"active":true,"nodes":[{"id":1,"state":"on"}]}`)
+	check("a panel that lists no inbounds", map[string]bool{"1/a": false, "1/old": false, "9/a": true})
+	take(`{"active":true,"nodes":[{"id":1,"state":"on","inbounds":[{"tag":"a","kind":"inbound","type":"vless","remark":"Finland"}]},{"id":2,"state":"unknown","inbounds":[]}]}`)
+	listed := map[string]bool{"1/a": false, "1/old": true, "2/a": true, "9/a": true}
+	check("a whole list", listed)
+	if r := in.Shapes()[1]["a"].Remark; r != "Finland" {
+		t.Errorf("remark = %q", r)
+	}
+	in.setError(errors.New("panel is down"))
+	check("a failed poll", nothing)
+	take(`{"active":true,"nodes":[{"id":1,"state":"on","inbounds":[{"tag":"a"}]}]}`)
+	now = now.Add(listFor + time.Second)
+	check("an answer from long ago", nothing)
 }

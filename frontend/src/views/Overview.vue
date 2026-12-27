@@ -9,6 +9,9 @@ import Tag from 'primevue/tag'
 import { api, LOCAL_COUNTRY, type Cell, type Matrix, type Status, type Suggestion } from '../api'
 import { countryName, health, num, pct, when } from '../format'
 import NetName from '../components/NetName.vue'
+import InboundName from '../components/InboundName.vue'
+import RemovedToggle from '../components/RemovedToggle.vue'
+import { remarkOf, showRemoved, takeNodes } from '../inbounds'
 
 const { t, locale } = useI18n()
 const status = ref<Status>()
@@ -46,6 +49,7 @@ async function load() {
       api.suggestions(),
     ])
     status.value = s
+    takeNodes(s.feed.nodes)
     matrix.value = m
     suggestions.value = g
   } catch (e) {
@@ -77,6 +81,7 @@ interface Column {
   key: string
   nodeId: number
   inbound: string
+  gone: boolean
 }
 interface Row {
   key: string
@@ -98,8 +103,15 @@ interface Group {
   rows: Row[]
 }
 
-const cells = computed(() =>
+const counted = computed(() =>
   (matrix.value?.cells ?? []).filter((c) => network.value === 'all' || c.network === network.value),
+)
+// The inbounds removed on the panel are left out until asked for.
+const removed = computed(
+  () => new Set(counted.value.filter((c) => c.gone).map((c) => `${c.nodeId}/${c.inbound}`)).size,
+)
+const cells = computed(() =>
+  showRemoved.value ? counted.value : counted.value.filter((c) => !c.gone),
 )
 
 const home = computed(() => (status.value?.homeCountries ?? []).map((c) => c.toUpperCase()))
@@ -111,7 +123,7 @@ function columnsOf(list: Cell[]): Column[] {
   const seen = new Map<string, Column>()
   for (const c of list) {
     const key = `${c.nodeId}/${c.inbound}`
-    if (!seen.has(key)) seen.set(key, { key, nodeId: c.nodeId, inbound: c.inbound })
+    if (!seen.has(key)) seen.set(key, { key, nodeId: c.nodeId, inbound: c.inbound, gone: !!c.gone })
   }
   return [...seen.values()].toSorted(
     (a, b) => a.nodeId - b.nodeId || a.inbound.localeCompare(b.inbound),
@@ -311,12 +323,12 @@ const feedSeverity = computed(() => {
           <Tag severity="danger" :value="t('overview.blocked')" />
           <b><NetName :asn="s.asn" :org="s.org" /></b> <span class="dir-arrow">→</span>
           {{ nodeName(s.nodeId) }}
-          <span class="mono ltr">{{ s.inbound }}/{{ s.network }}</span>
+          <InboundName :node="s.nodeId" :tag="s.inbound" :network="s.network" />
           <span v-if="s.alternatives.length">
             · {{ t('overview.worksInstead') }}
             <span v-for="(a, i) in s.alternatives.slice(0, 3)" :key="i" class="alt">
               {{ nodeName(a.nodeId) }}
-              <span class="mono ltr">{{ a.inbound }}/{{ a.network }}</span>
+              <InboundName :node="a.nodeId" :tag="a.inbound" :network="a.network" />
               ({{ pct(a.success, 1) }})
             </span>
           </span>
@@ -349,6 +361,7 @@ const feedSeverity = computed(() => {
           option-value="value"
           :aria-label="t('matrix.network')"
         />
+        <RemovedToggle :count="removed" />
         <Button
           icon="pi pi-refresh"
           text
@@ -358,7 +371,7 @@ const feedSeverity = computed(() => {
         />
       </div>
       <p class="muted">{{ t('matrix.hint') }}</p>
-      <p v-if="!groups.length" class="muted">{{ t('matrix.empty') }}</p>
+      <p v-if="!groups.length && !removed" class="muted">{{ t('matrix.empty') }}</p>
     </section>
 
     <section v-for="g in groups" :key="g.key" class="card stack">
@@ -385,9 +398,23 @@ const feedSeverity = computed(() => {
                       : t('matrix.clientNetwork')
                 }}
               </th>
-              <th v-for="c in g.columns" :key="c.key">
+              <th v-for="c in g.columns" :key="c.key" :class="{ gone: c.gone }">
                 <div>{{ nodeName(c.nodeId) }}</div>
                 <div class="mono ltr muted small">{{ c.inbound }}</div>
+                <div
+                  v-if="remarkOf(c.nodeId, c.inbound)"
+                  class="remark small"
+                  dir="auto"
+                  :title="remarkOf(c.nodeId, c.inbound)"
+                >
+                  {{ remarkOf(c.nodeId, c.inbound) }}
+                </div>
+                <Tag
+                  v-if="c.gone"
+                  severity="secondary"
+                  :value="t('removed.tag')"
+                  :title="t('removed.hint')"
+                />
               </th>
             </tr>
           </thead>
@@ -480,6 +507,16 @@ h2 {
 }
 .matrix .rowhead {
   text-align: start;
+}
+.matrix th.gone {
+  opacity: 0.7;
+}
+.remark {
+  max-width: 14rem;
+  margin-inline: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: normal;
 }
 .sticky {
   position: sticky;

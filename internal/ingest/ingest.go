@@ -110,6 +110,9 @@ type Shape struct {
 	Transport string `json:"transport,omitempty"`
 	Security  string `json:"security,omitempty"`
 	Fronted   bool   `json:"fronted"`
+	// Remark is the operator's own name for it, shown beside the tag; empty
+	// when it has none or from a panel that does not send it.
+	Remark string `json:"remark,omitempty"`
 }
 
 // KindEndpoint is a Shape of a listening endpoint (WireGuard, OpenVPN,
@@ -280,6 +283,39 @@ func (in *Ingest) Shapes() map[uint]map[string]Shape {
 		out[n.ID] = m
 	}
 	return out
+}
+
+// listFor is how long the last poll's node list answers for the panel: a
+// few polls, so a registration that ended leaves nothing decided by it.
+const listFor = 5 * PollEvery
+
+// Unlisted reports, of a node and a tag, whether the panel no longer lists
+// it: the node is not in its list, or serves no inbound of that tag. Only
+// the last poll's own answer says so — one that failed, is old, or came
+// from a panel that lists no nodes or no inbounds says false of everything:
+// not known is never deleted.
+func (in *Ingest) Unlisted() func(node uint, tag string) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	st := in.status
+	if st.State != StateOK || st.Nodes == nil || in.now().Sub(st.LastPoll) > listFor {
+		return func(uint, string) bool { return false }
+	}
+	served := make(map[uint]map[string]bool, len(st.Nodes))
+	for _, n := range st.Nodes {
+		if n.Inbounds == nil {
+			served[n.ID] = nil // not said what it serves
+			continue
+		}
+		served[n.ID] = make(map[string]bool, len(n.Inbounds))
+		for _, sh := range n.Inbounds {
+			served[n.ID][sh.Tag] = true
+		}
+	}
+	return func(node uint, tag string) bool {
+		tags, listed := served[node]
+		return !listed || (tags != nil && !tags[tag])
+	}
 }
 
 // Run polls and flushes for the life of ctx, and flushes once more on the

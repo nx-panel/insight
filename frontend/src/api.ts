@@ -65,6 +65,7 @@ export interface NodeState {
   id: number
   name: string
   state: string
+  inbounds?: Shape[]
 }
 
 export interface Status {
@@ -125,6 +126,8 @@ export interface Cell {
   // handshakes that worked — never a failure. Absent for an inbound's cell
   // and for an OpenVPN or OpenConnect endpoint's, which count like one.
   kind?: 'endpoint'
+  // The panel lists this inbound on the node no more.
+  gone?: boolean
 }
 
 // What a node serves, by the tag its cells carry.
@@ -135,6 +138,8 @@ export interface Shape {
   transport?: string
   security?: string
   fronted: boolean
+  // The operator's name for it; absent when none, or from an older panel.
+  remark?: string
 }
 
 export interface TunnelOnNode {
@@ -246,6 +251,8 @@ export interface Endpoint {
   // Whether a path alert on it followed its last probed alert; null while
   // that is still open.
   followed: boolean | null
+  // As a cell's.
+  gone?: boolean
 }
 
 export interface Alert {

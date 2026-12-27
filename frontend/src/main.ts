@@ -10,6 +10,7 @@ import './styles.css'
 import App from './App.vue'
 import { router } from './router'
 import { i18n } from './i18n'
+import { initTheme } from './theme'
 
 // Insight's colour: a teal, so its admin is told apart from the panel's at a
 // glance.
@@ -31,11 +32,7 @@ const Insight = definePreset(Aura, {
   },
 })
 
-// The admin follows the system's light or dark setting.
-const dark = window.matchMedia('(prefers-color-scheme: dark)')
-const applyDark = () => document.documentElement.classList.toggle('dark', dark.matches)
-applyDark()
-dark.addEventListener('change', applyDark)
+initTheme()
 
 createApp(App)
   .use(PrimeVue, {

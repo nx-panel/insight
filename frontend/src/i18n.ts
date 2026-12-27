@@ -22,6 +22,18 @@ const en = {
     language: 'Language',
     menu: 'Menu',
   },
+  theme: {
+    label: 'Theme',
+    auto: 'As the system',
+    light: 'Light',
+    dark: 'Dark',
+  },
+  removed: {
+    show: 'Show removed inbounds ({n})',
+    hide: 'Hide removed inbounds ({n})',
+    hint: 'Removed from the node on the panel. Their history is kept.',
+    tag: 'removed',
+  },
   login: {
     username: 'Username',
     password: 'Password',
@@ -516,6 +528,18 @@ const fa: Messages = {
     language: 'زبان',
     menu: 'منو',
   },
+  theme: {
+    label: 'پوسته',
+    auto: 'مطابق سیستم',
+    light: 'روشن',
+    dark: 'تیره',
+  },
+  removed: {
+    show: 'نمایش inboundهای حذف‌شده ({n})',
+    hide: 'پنهان کردن inboundهای حذف‌شده ({n})',
+    hint: 'در پنل از روی نود برداشته شده‌اند. سابقه‌شان نگه داشته می‌شود.',
+    tag: 'حذف‌شده',
+  },
   login: {
     username: 'نام کاربری',
     password: 'رمز',
@@ -1004,6 +1028,18 @@ const ru: Messages = {
     signOut: 'Выйти',
     language: 'Язык',
     menu: 'Меню',
+  },
+  theme: {
+    label: 'Тема',
+    auto: 'Как в системе',
+    light: 'Светлая',
+    dark: 'Тёмная',
+  },
+  removed: {
+    show: 'Показать удалённые inbound ({n})',
+    hide: 'Скрыть удалённые inbound ({n})',
+    hint: 'Убраны с узла на панели. Их история сохраняется.',
+    tag: 'удалён',
   },
   login: {
     username: 'Имя пользователя',
@@ -1494,6 +1530,18 @@ const zh: Messages = {
     signOut: '退出',
     language: '语言',
     menu: '菜单',
+  },
+  theme: {
+    label: '主题',
+    auto: '跟随系统',
+    light: '浅色',
+    dark: '深色',
+  },
+  removed: {
+    show: '显示已移除的 inbound（{n}）',
+    hide: '隐藏已移除的 inbound（{n}）',
+    hint: '已在面板上从节点移除，其历史记录仍会保留。',
+    tag: '已移除',
   },
   login: {
     username: '用户名',

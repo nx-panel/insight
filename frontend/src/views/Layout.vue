@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -7,6 +7,8 @@ import Message from 'primevue/message'
 import Select from 'primevue/select'
 import { api } from '../api'
 import { locales, setLocale, type Locale } from '../i18n'
+import { loadNodes } from '../inbounds'
+import { getTheme, setTheme, themes, type Theme } from '../theme'
 
 const { t, locale } = useI18n()
 // DB-IP's data is CC BY 4.0 and must be credited where its results show.
@@ -38,6 +40,23 @@ async function signOut() {
 function pick(l: Locale) {
   setLocale(l)
 }
+
+const theme = ref(getTheme())
+const themeChoices = computed(() => themes.map((v) => ({ value: v, label: t('theme.' + v) })))
+function pickTheme(v: Theme) {
+  theme.value = v
+  setTheme(v)
+}
+
+// The inbounds' remarks, read again with each page; the overview reads them
+// itself.
+watch(
+  () => route.name,
+  (name) => {
+    if (name !== 'overview') void loadNodes()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -62,6 +81,15 @@ function pick(l: Locale) {
           :aria-label="t('nav.language')"
           fluid
           @update:model-value="pick"
+        />
+        <Select
+          :model-value="theme"
+          :options="themeChoices"
+          option-label="label"
+          option-value="value"
+          :aria-label="t('theme.label')"
+          fluid
+          @update:model-value="pickTheme"
         />
         <Button
           :label="t('nav.signOut')"
@@ -148,6 +176,10 @@ nav a:hover {
 nav a.router-link-exact-active {
   background: var(--p-primary-100);
   color: var(--p-primary-900);
+}
+:root.dark nav a.router-link-exact-active {
+  background: var(--p-primary-900);
+  color: var(--p-primary-100);
 }
 .foot {
   display: flex;

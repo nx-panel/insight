@@ -138,7 +138,9 @@ const overridden = (n: NodeInfo) =>
               :key="i.tag"
               class="chip mono ltr"
               :title="shapeTitle(i)"
-              >{{ i.tag }}<i v-if="i.kind === 'endpoint'" class="pi pi-shield small"
+              >{{ i.tag
+              }}<bdi v-if="i.remark && i.remark !== i.tag" class="remark">{{ i.remark }}</bdi
+              ><i v-if="i.kind === 'endpoint'" class="pi pi-shield small"
             /></span>
           </span>
         </template>
@@ -228,6 +230,10 @@ h1 {
 }
 .small {
   font-size: 0.8rem;
+}
+.chip .remark {
+  font-family: Vazirmatn, system-ui, sans-serif;
+  color: var(--insight-muted);
 }
 .chips {
   display: inline-flex;

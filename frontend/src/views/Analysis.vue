@@ -21,6 +21,7 @@ import {
   type NodeInfo,
 } from '../api'
 import { asnShort, asnTagged, countryName, num, when } from '../format'
+import { inboundLabel } from '../inbounds'
 import NetName from '../components/NetName.vue'
 import NxFeed from '../components/NxFeed.vue'
 
@@ -140,9 +141,9 @@ function sentence(f: AIFinding) {
   return t('analysis.finding.' + f.code, {
     asn: asnShort(f.asn, orgOf(f.asn)),
     node: nodeName(f.node),
-    inbound: f.inbound,
+    inbound: inboundLabel(f.node, f.inbound),
     toNode: nodeName(f.to_node),
-    toInbound: f.to_inbound,
+    toInbound: inboundLabel(f.to_node, f.to_inbound),
   })
 }
 

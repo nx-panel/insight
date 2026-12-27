@@ -7,6 +7,7 @@ import Message from 'primevue/message'
 import { api, type Alert, type NodeInfo } from '../api'
 import { num, when } from '../format'
 import NetName from '../components/NetName.vue'
+import InboundName from '../components/InboundName.vue'
 
 const { t } = useI18n()
 const alerts = ref<Alert[]>([])
@@ -105,13 +106,13 @@ function reason(a: Alert) {
           {{ tunnelDetail(a).origins.join(', ') || '—' }}
         </div>
         <div v-else-if="a.kind.startsWith('endpoint.')">
-          <b>{{ nodeName(a.nodeId) }}</b> <span class="mono ltr">{{ a.inbound }}</span>
+          <b>{{ nodeName(a.nodeId) }}</b> <InboundName :node="a.nodeId" :tag="a.inbound" />
         </div>
         <div v-else>
           <b><NetName :asn="a.asn" :org="a.org" /></b>
           <template v-if="a.kind.startsWith('path.')">
             <span class="dir-arrow">→</span> {{ nodeName(a.nodeId) }}
-            <span class="mono ltr">{{ a.inbound }}/{{ a.network }}</span>
+            <InboundName :node="a.nodeId" :tag="a.inbound" :network="a.network" />
           </template>
         </div>
         <div v-if="reason(a)" class="muted">{{ reason(a) }}</div>

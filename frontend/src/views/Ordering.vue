@@ -6,6 +6,7 @@ import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import MultiSelect from 'primevue/multiselect'
 import { api, type NodeInfo, type OrderingState } from '../api'
+import { tagLabel } from '../inbounds'
 
 // The subscription ordering: whether Insight orders the panel's
 // subscriptions by what works, and the nodes and inbounds it leaves out.
@@ -78,7 +79,9 @@ const nodeOptions = () =>
     .toSorted((a, b) => a - b)
     .map((id) => ({ value: id, label: nodeName(id) }))
 const inboundOptions = () =>
-  [...new Set([...(st.value?.seenInbounds || []), ...inbounds.value])].toSorted()
+  [...new Set([...(st.value?.seenInbounds || []), ...inbounds.value])]
+    .toSorted()
+    .map((tag) => ({ value: tag, label: tagLabel(tag) }))
 </script>
 
 <template>
@@ -110,6 +113,8 @@ const inboundOptions = () =>
         v-model="inbounds"
         input-id="ord-inbounds"
         :options="inboundOptions()"
+        option-label="label"
+        option-value="value"
         :placeholder="t('ordering.none')"
         :disabled="!on"
         filter

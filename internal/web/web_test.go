@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
@@ -271,6 +272,88 @@ func TestOnlyAWireGuardCellIsServedAsHandshakes(t *testing.T) {
 	}
 	if kinds["wg"] != ingest.KindEndpoint || kinds["ovpn"] != "" {
 		t.Fatalf("kinds = %v, want wg an endpoint and ovpn an inbound", kinds)
+	}
+}
+
+// failingPanel is a panel whose answer cannot be read, once down is set.
+type failingPanel struct {
+	shapesPanel
+	down bool
+}
+
+func (p *failingPanel) Get(ctx context.Context, path string, out any) error {
+	if p.down {
+		return errors.New("connection refused")
+	}
+	return p.shapesPanel.Get(ctx, path, out)
+}
+
+// TestARemovedInboundIsMarkedNotDropped (issue #6): a cell of an inbound the
+// panel lists no more is served with gone, its numbers as they were; one
+// with traffic in the last hour is not gone, listed or not; a removed one is
+// neither suggested against nor suggested; and with the panel's answer
+// unread nothing is gone.
+func TestARemovedInboundIsMarkedNotDropped(t *testing.T) {
+	p := &failingPanel{shapesPanel: shapesPanel{{ID: 1, State: ingest.StateNodeOn, Inbounds: []ingest.Shape{
+		{Tag: "kept", Kind: "inbound", Type: "vless", Remark: "Finland"},
+	}}}}
+	in := &ingest.Ingest{Panel: func() ingest.Getter { return p }}
+	e := newEnvWith(t, in)
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.call("POST", "/api/login", map[string]string{"username": "admin", "password": "admin-secret-1"}, nil)
+	now := time.Now().Truncate(time.Hour)
+	cell := func(inbound string, ago time.Duration) {
+		t.Helper()
+		if err := e.db.Create(&model.PathHour{
+			Hour: now.Add(-ago).Unix(), PathCell: model.PathCell{NodeID: 1, Inbound: inbound, ClientASN: 44244, Country: "IR", Network: "tcp", SourceKind: "peer"},
+			PathCounters: model.PathCounters{Accepted: 100, Authed: 100},
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	cell("kept", 4*time.Hour)
+	cell("removed", 4*time.Hour)
+	cell("front", time.Hour) // counted under, and never listed
+	e.db.Create(&detect.Suspicion{NodeID: 1, Inbound: "removed", Score: 50})
+	gone := func() map[string]bool {
+		t.Helper()
+		var m struct {
+			Cells []cellView `json:"cells"`
+		}
+		if code := e.call("GET", "/api/matrix?hours=24", nil, &m); code != http.StatusOK || len(m.Cells) != 3 {
+			t.Fatalf("matrix = %d %+v", code, m.Cells)
+		}
+		out := map[string]bool{}
+		for _, c := range m.Cells {
+			if c.Accepted != 100 {
+				t.Fatalf("%s lost its history: %+v", c.Inbound, c)
+			}
+			if c.Gone {
+				out[c.Inbound] = true
+			}
+		}
+		var eps []endpointView
+		if code := e.call("GET", "/api/endpoints", nil, &eps); code != http.StatusOK || len(eps) != 1 || eps[0].Gone != out["removed"] {
+			t.Fatalf("endpoints = %d %+v", code, eps)
+		}
+		return out
+	}
+	if got := gone(); len(got) != 1 || !got["removed"] {
+		t.Fatalf("gone = %v, want removed alone", got)
+	}
+	var st statusView
+	e.call("GET", "/api/status", nil, &st)
+	if len(st.Feed.Nodes) != 1 || st.Feed.Nodes[0].Inbounds[0].Remark != "Finland" {
+		t.Fatalf("the remark is not in the status: %+v", st.Feed.Nodes)
+	}
+	p.down = true
+	if err := in.Poll(t.Context()); err == nil {
+		t.Fatal("the poll worked")
+	}
+	if got := gone(); len(got) != 0 {
+		t.Fatalf("gone with the panel unread = %v", got)
 	}
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -7,6 +7,9 @@ import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import { api, type Endpoint, type NodeInfo } from '../api'
 import { num, when } from '../format'
+import InboundName from '../components/InboundName.vue'
+import RemovedToggle from '../components/RemovedToggle.vue'
+import { showRemoved } from '../inbounds'
 
 const { t } = useI18n()
 const endpoints = ref<Endpoint[]>([])
@@ -23,6 +26,12 @@ onMounted(async () => {
   }
 })
 
+// The inbounds removed on the panel are left out until asked for.
+const removed = computed(() => endpoints.value.filter((e) => e.gone).length)
+const shown = computed(() =>
+  showRemoved.value ? endpoints.value : endpoints.value.filter((e) => !e.gone),
+)
+
 const nodeName = (id: number) =>
   nodes.value.find((n) => n.nodeId === id)?.name || t('matrix.node', { id })
 
@@ -37,23 +46,26 @@ const severity = (e: Endpoint) =>
     <p class="muted">{{ t('probing.intro') }}</p>
     <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
     <Message
-      v-for="e in endpoints.filter((x) => x.probed)"
+      v-for="e in endpoints.filter((x) => x.probed && !x.gone)"
       :key="'s' + e.nodeId + e.inbound"
       severity="warn"
       :closable="false"
     >
-      <b>{{ nodeName(e.nodeId) }}</b> <span class="mono ltr">{{ e.inbound }}</span>:
+      <b>{{ nodeName(e.nodeId) }}</b> <InboundName :node="e.nodeId" :tag="e.inbound" />:
       {{ t('probing.rotate') }}
     </Message>
-    <DataTable
-      :value="endpoints"
-      :data-key="(e: Endpoint) => e.nodeId + '/' + e.inbound"
-      size="small"
-    >
+    <div v-if="removed"><RemovedToggle :count="removed" /></div>
+    <DataTable :value="shown" :data-key="(e: Endpoint) => e.nodeId + '/' + e.inbound" size="small">
       <template #empty>{{ t('probing.empty') }}</template>
       <Column :header="t('probing.endpoint')">
         <template #body="{ data }">
-          {{ nodeName(data.nodeId) }} <span class="mono ltr">{{ data.inbound }}</span>
+          {{ nodeName(data.nodeId) }} <InboundName :node="data.nodeId" :tag="data.inbound" />
+          <Tag
+            v-if="data.gone"
+            severity="secondary"
+            :value="t('removed.tag')"
+            :title="t('removed.hint')"
+          />
         </template>
       </Column>
       <Column :header="t('probing.score')">
@@ -105,8 +117,5 @@ h1 {
 }
 .small {
   font-size: 0.85rem;
-}
-.mono {
-  white-space: nowrap;
 }
 </style>

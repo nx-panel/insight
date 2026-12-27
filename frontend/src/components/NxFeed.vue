@@ -6,6 +6,7 @@ import Tag from 'primevue/tag'
 import { api, type CloudFeed } from '../api'
 import { countryName, num, when } from '../format'
 import NetName from './NetName.vue'
+import InboundName from './InboundName.vue'
 
 // NX's feeds (internal/cloud feed.go) for this panel's own client
 // networks: how each network fared the last hour, and per strategy the
@@ -87,9 +88,9 @@ const shape = (s: string) =>
               <td>{{ range(s.contributors) }}</td>
               <td>
                 <span v-if="!s.inbounds.length" class="muted">{{ t('nxfeed.noInbound') }}</span>
-                <span v-for="i in s.inbounds" :key="i.node + i.tag" class="mono small ltr inb"
-                  >{{ i.name || '#' + i.node }} / {{ i.tag }}</span
-                >
+                <span v-for="i in s.inbounds" :key="i.node + i.tag" class="small inb"
+                  >{{ i.name || '#' + i.node }} / <InboundName :node="i.node" :tag="i.tag"
+                /></span>
               </td>
             </tr>
           </tbody>

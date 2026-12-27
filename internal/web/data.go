@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"sort"
@@ -38,6 +39,8 @@ func (s *Server) mountData(mux *http.ServeMux) {
 // detect.CalibrateWithin: what the score is calibrated against.
 type endpointView struct {
 	detect.Suspicion
+	// Gone is cellView.Gone.
+	Gone bool `json:"gone,omitempty"`
 	// Followed is null while the last probed alert is younger than the
 	// calibration window and nothing followed yet, or there was none.
 	Followed *bool `json:"followed"`
@@ -73,10 +76,15 @@ func (s *Server) handleEndpoints(w http.ResponseWriter, r *http.Request, _ model
 		serverError(w, err)
 		return
 	}
+	gone, err := s.goneInbounds(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	out := make([]endpointView, 0, len(rows))
 	now := time.Now().Unix()
 	for _, row := range rows {
-		v := endpointView{Suspicion: row}
+		v := endpointView{Suspicion: row, Gone: gone(row.NodeID, row.Inbound)}
 		if a, ok := last[detect.Endpoint{Node: row.NodeID, Inbound: row.Inbound}]; ok && row.ProbedAtUnix != 0 {
 			f := followed[a.ID]
 			if f || now-a.At > int64(detect.CalibrateWithin/time.Second) {
@@ -194,6 +202,34 @@ type cellView struct {
 	// empty for an inbound, an OpenVPN or OpenConnect endpoint (they count
 	// like an inbound), or when the panel did not say.
 	Kind string `json:"kind,omitempty"`
+	// Gone is an inbound the node no longer serves (goneInbounds): its
+	// history stays, and the page hides it until asked.
+	Gone bool `json:"gone,omitempty"`
+}
+
+// goneInbounds reports, of a node and an inbound's tag, whether the inbound
+// was removed: the panel lists it on the node no more (ingest.Unlisted) and
+// nothing was counted on it in this hour or the one before. The second half
+// is for a tag a node counts under that the panel does not list, a listener
+// it puts in front of others: one with traffic is not gone.
+func (s *Server) goneInbounds(ctx context.Context) (func(node uint, inbound string) bool, error) {
+	if s.ingest == nil {
+		return func(uint, string) bool { return false }, nil
+	}
+	unlisted := s.ingest.Unlisted()
+	var live []detect.Endpoint
+	since := time.Now().Truncate(time.Hour).Add(-time.Hour).Unix()
+	if err := s.db.WithContext(ctx).Model(&model.PathHour{}).Distinct("node_id AS node", "inbound").
+		Where("hour >= ?", since).Scan(&live).Error; err != nil {
+		return nil, err
+	}
+	busy := make(map[detect.Endpoint]bool, len(live))
+	for _, e := range live {
+		busy[e] = true
+	}
+	return func(node uint, inbound string) bool {
+		return unlisted(node, inbound) && !busy[detect.Endpoint{Node: node, Inbound: inbound}]
+	}, nil
 }
 
 type matrixRow struct {
@@ -293,12 +329,18 @@ func (s *Server) handleMatrix(w http.ResponseWriter, r *http.Request, _ model.Ad
 	if s.ingest != nil {
 		shapes = s.ingest.Shapes()
 	}
+	gone, err := s.goneInbounds(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	cells := make([]cellView, 0, len(rows))
 	for _, r := range rows {
 		c := cellView{
 			ASN: r.ClientASN, Country: r.Country, Region: r.Region, NodeID: r.NodeID, Inbound: r.Inbound, Network: r.Network,
 			Accepted: r.Accepted, Authed: r.Authed, Failed: r.Failed, EarlyClose: r.EarlyClose, Refused: r.Refused, Up: r.Up, Down: r.Down,
 			Degraded: degraded[detect.Key{Node: r.NodeID, Inbound: r.Inbound, ASN: r.ClientASN, Network: r.Network}],
+			Gone:     gone(r.NodeID, r.Inbound),
 		}
 		if shapes[r.NodeID][r.Inbound].HandshakeOnly() {
 			c.Kind = ingest.KindEndpoint
@@ -571,7 +613,9 @@ const (
 // tunnel that is down (the tunnel is the cause), the paths that work
 // for that client network instead. The subscription hints already put them
 // first; this is what the admin can do about the rest — move the users,
-// change the node's address or the inbound's port or SNI.
+// change the node's address or the inbound's port or SNI. An inbound removed
+// since (goneInbounds) is neither: there is nothing to do about it, and
+// nobody can be moved to it.
 func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request, _ model.Admin) {
 	out := []suggestion{}
 	if s.detect == nil {
@@ -596,9 +640,14 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request, _ mod
 		serverError(w, err)
 		return
 	}
+	gone, err := s.goneInbounds(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	byASN := map[uint32][]alternative{}
 	for _, r := range rows {
-		if r.Accepted < suggestMin {
+		if r.Accepted < suggestMin || gone(r.NodeID, r.Inbound) {
 			continue
 		}
 		k := detect.Key{Node: r.NodeID, Inbound: r.Inbound, ASN: r.ClientASN, Network: r.Network}
@@ -609,8 +658,8 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request, _ mod
 		byASN[r.ClientASN] = append(byASN[r.ClientASN], alternative{NodeID: r.NodeID, Inbound: r.Inbound, Network: r.Network, Success: success})
 	}
 	for k := range degraded {
-		if outages[k.ASN] || tunnelDown[k.Node] {
-			continue // nothing to rotate: the network, or the tunnel behind the node
+		if outages[k.ASN] || tunnelDown[k.Node] || gone(k.Node, k.Inbound) {
+			continue // nothing to rotate: the network, the tunnel behind the node, or an inbound already removed
 		}
 		alts := byASN[k.ASN]
 		sort.Slice(alts, func(i, j int) bool { return alts[i].Success > alts[j].Success })
