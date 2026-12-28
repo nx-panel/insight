@@ -294,9 +294,9 @@
     }
   ],
   "setup": "/nx/setup",
-  "signature": "1tIdKpRtZyCJ5g1SvzuxQQEq436YuNWvZe+dfUmt/9bTPt4Byz4Ic4swqo63xRkaMMFmV6VHX4jVwzl5KVrYAw==",
+  "signature": "no+X2vCcz5GBO0vCH47hp8gtnjT/ey+CmDOB+emdF2ojQDK3jZqNVnK+XhN9snQsI4jurq/V/riFrGSO/7giBw==",
   "slug": "insight",
   "ui": "/",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "webhook": "/nx/events"
 }
