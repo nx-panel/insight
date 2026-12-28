@@ -398,7 +398,7 @@ const feedSeverity = computed(() => {
                       : t('matrix.clientNetwork')
                 }}
               </th>
-              <th v-for="c in g.columns" :key="c.key" :class="{ gone: c.gone }">
+              <th v-for="c in g.columns" :key="c.key">
                 <div>{{ nodeName(c.nodeId) }}</div>
                 <div class="mono ltr muted small">{{ c.inbound }}</div>
                 <div
@@ -507,9 +507,6 @@ h2 {
 }
 .matrix .rowhead {
   text-align: start;
-}
-.matrix th.gone {
-  opacity: 0.7;
 }
 .remark {
   max-width: 14rem;

@@ -56,7 +56,7 @@ const severity = (e: Endpoint) =>
     </Message>
     <div v-if="removed"><RemovedToggle :count="removed" /></div>
     <DataTable :value="shown" :data-key="(e: Endpoint) => e.nodeId + '/' + e.inbound" size="small">
-      <template #empty>{{ t('probing.empty') }}</template>
+      <template #empty>{{ removed ? t('probing.onlyRemoved') : t('probing.empty') }}</template>
       <Column :header="t('probing.endpoint')">
         <template #body="{ data }">
           {{ nodeName(data.nodeId) }} <InboundName :node="data.nodeId" :tag="data.inbound" />

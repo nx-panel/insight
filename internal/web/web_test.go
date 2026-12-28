@@ -316,7 +316,7 @@ func TestARemovedInboundIsMarkedNotDropped(t *testing.T) {
 	cell("kept", 4*time.Hour)
 	cell("removed", 4*time.Hour)
 	cell("front", time.Hour) // counted under, and never listed
-	e.db.Create(&detect.Suspicion{NodeID: 1, Inbound: "removed", Score: 50})
+	e.db.Create(&detect.Suspicion{NodeID: 1, Inbound: "removed", Score: 50, Probed: true})
 	gone := func() map[string]bool {
 		t.Helper()
 		var m struct {
@@ -348,12 +348,18 @@ func TestARemovedInboundIsMarkedNotDropped(t *testing.T) {
 	if len(st.Feed.Nodes) != 1 || st.Feed.Nodes[0].Inbounds[0].Remark != "Finland" {
 		t.Fatalf("the remark is not in the status: %+v", st.Feed.Nodes)
 	}
+	if st.Probed != 0 {
+		t.Fatalf("the status counts a removed inbound as probed: %d", st.Probed)
+	}
 	p.down = true
 	if err := in.Poll(t.Context()); err == nil {
 		t.Fatal("the poll worked")
 	}
 	if got := gone(); len(got) != 0 {
 		t.Fatalf("gone with the panel unread = %v", got)
+	}
+	if e.call("GET", "/api/status", nil, &st); st.Probed != 1 {
+		t.Fatalf("probed with the panel unread = %d, want 1", st.Probed)
 	}
 }
 

@@ -162,6 +162,7 @@ const en = {
     rotate:
       'is being probed. Rotate it before it is blocked: in the panel, change this inbound’s port or SNI (with REALITY, its target site too), or give the node another address, and let subscriptions update.',
     empty: 'No signs of probing in the last six hours.',
+    onlyRemoved: 'Signs of probing only on removed inbounds.',
     endpoint: 'Node and inbound',
     score: 'Score',
     replayed: 'Replayed handshakes',
@@ -665,6 +666,7 @@ const fa: Messages = {
     rotate:
       'زیر پروب است. پیش از آنکه مسدود شود عوضش کنید: در پنل پورت یا SNI این inbound را تغییر دهید (در REALITY سایت مقصد را هم)، یا به نود آدرس دیگری بدهید و بگذارید اشتراک‌ها به‌روز شوند.',
     empty: 'در شش ساعت گذشته نشانه‌ای از پروب نبود.',
+    onlyRemoved: 'نشانه‌ی پروب فقط روی inboundهای حذف‌شده هست.',
     endpoint: 'نود و inbound',
     score: 'امتیاز',
     replayed: 'handshake تکراری',
@@ -1168,6 +1170,7 @@ const ru: Messages = {
     rotate:
       'зондируют. Смените его до блокировки: в панели поменяйте порт или SNI этого inbound (для REALITY — и целевой сайт) или дайте узлу другой адрес, и пусть подписки обновятся.',
     empty: 'За последние шесть часов признаков зондирования нет.',
+    onlyRemoved: 'Признаки зондирования есть только у удалённых inbound.',
     endpoint: 'Узел и inbound',
     score: 'Оценка',
     replayed: 'Повторённые рукопожатия',
@@ -1664,6 +1667,7 @@ const zh: Messages = {
     rotate:
       '正在被探测。请在被封锁前更换：在面板中修改此 inbound 的端口或 SNI（REALITY 还需更换目标网站），或为节点换一个地址，然后让订阅更新。',
     empty: '过去六小时内没有探测迹象。',
+    onlyRemoved: '只有已移除的 inbound 有探测迹象。',
     endpoint: '节点和 inbound',
     score: '评分',
     replayed: '重放握手',

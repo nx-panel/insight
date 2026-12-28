@@ -154,9 +154,23 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, _ model.Ad
 		sort.Slice(v.Outages, func(i, j int) bool { return v.Outages[i] < v.Outages[j] })
 		v.Degraded = len(s.detect.Degraded())
 	}
-	if err := s.db.WithContext(r.Context()).Model(&detect.Suspicion{}).Where("probed = ?", true).Count(&v.Probed).Error; err != nil {
+	var probed []detect.Suspicion
+	if err := s.db.WithContext(r.Context()).Where("probed = ?", true).Find(&probed).Error; err != nil {
 		serverError(w, err)
 		return
+	}
+	if len(probed) > 0 {
+		gone, err := s.goneInbounds(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		for _, p := range probed {
+			// Nothing to rotate on an inbound already removed.
+			if !gone(p.NodeID, p.Inbound) {
+				v.Probed++
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, v)
 }
