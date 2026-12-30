@@ -11,7 +11,9 @@ import { countryName, health, num, pct, when } from '../format'
 import NetName from '../components/NetName.vue'
 import InboundName from '../components/InboundName.vue'
 import RemovedToggle from '../components/RemovedToggle.vue'
-import { remarkOf, showRemoved, takeNodes } from '../inbounds'
+import { inboundNames, isEndpoint, naming, setNaming, showRemoved, takeNodes } from '../inbounds'
+import { namings } from '../remark'
+import { addTo, columnsOf, degradedNodes, type Column, type Sum } from '../matrix'
 
 const { t, locale } = useI18n()
 const status = ref<Status>()
@@ -69,7 +71,8 @@ onUnmounted(() => window.clearInterval(timer))
 const nodeName = (id: number) =>
   matrix.value?.nodes.find((n) => n.nodeId === id)?.name || t('matrix.node', { id })
 
-// Columns are node × inbound; rows are client networks (or regions). The
+// Columns are inbounds by tag, on the node picked or added up over all of
+// them; rows are client networks (or regions). The
 // operator's own countries (the ones Insight keeps regions for) each get a
 // table, and every other country goes in one more, abroad: a province
 // table has nothing to say about a client in Germany, and a foreign
@@ -77,12 +80,6 @@ const nodeName = (id: number) =>
 // clients on the nodes' own networks (LOCAL_COUNTRY), a row per kind of
 // range: no network and no country, and no censor between them and the
 // node, so they are shown and nothing more.
-interface Column {
-  key: string
-  nodeId: number
-  inbound: string
-  gone: boolean
-}
 interface Row {
   key: string
   // By network: the network, shown by its short name; by region: the
@@ -92,19 +89,52 @@ interface Row {
   label: string
   sub: string
   total: number
-  cells: Map<string, Cell>
+  cells: Map<string, Sum>
+}
+// The endpoints (WireGuard, OpenVPN and the like) have a table of their own
+// under the inbounds': most count only handshakes, which rank with nothing.
+interface Table {
+  key: string
+  endpoints: boolean
+  columns: Column[]
+  rows: Row[]
 }
 interface Group {
   key: string
   title: string
   abroad: boolean
   local: boolean
-  columns: Column[]
-  rows: Row[]
+  tables: Table[]
 }
 
+// The node picked, 0 for all. One that has left the answer is all again, and
+// an only node is always the one picked.
+const picked = ref(0)
+const nodeIds = computed(() =>
+  [...new Set((matrix.value?.cells ?? []).map((c) => c.nodeId))].toSorted((a, b) => a - b),
+)
+const node = computed(() =>
+  nodeIds.value.length === 1
+    ? nodeIds.value[0]!
+    : nodeIds.value.includes(picked.value)
+      ? picked.value
+      : 0,
+)
+const nodeChoices = computed(() => [
+  { label: t('matrix.allNodes'), value: 0 },
+  ...nodeIds.value.map((id) => ({ label: nodeName(id), value: id })),
+])
+const namingChoices = computed(() =>
+  namings.map((n) => ({ label: t('matrix.naming.' + n), value: n })),
+)
+const endpointCell = (c: Cell) => c.kind === 'endpoint' || isEndpoint(c.nodeId, c.inbound)
+
 const counted = computed(() =>
-  (matrix.value?.cells ?? []).filter((c) => network.value === 'all' || c.network === network.value),
+  (matrix.value?.cells ?? []).filter(
+    (c) =>
+      (network.value === 'all' || c.network === network.value) &&
+      (!node.value || c.nodeId === node.value),
+  ),
 )
 // The inbounds removed on the panel are left out until asked for.
 const removed = computed(
@@ -118,17 +148,6 @@ const home = computed(() => (status.value?.homeCountries ?? []).map((c) => c.toU
 const homeNames = computed(() =>
   new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(home.value.map(countryName)),
 )
-
-function columnsOf(list: Cell[]): Column[] {
-  const seen = new Map<string, Column>()
-  for (const c of list) {
-    const key = `${c.nodeId}/${c.inbound}`
-    if (!seen.has(key)) seen.set(key, { key, nodeId: c.nodeId, inbound: c.inbound, gone: !!c.gone })
-  }
-  return [...seen.values()].toSorted(
-    (a, b) => a.nodeId - b.nodeId || a.inbound.localeCompare(b.inbound),
-  )
-}
 
 const localKinds = new Set(['private', 'cgnat', 'loopback', 'link-local'])
 const localLabel = (kind: string) =>
@@ -187,23 +206,7 @@ function rowsOf(list: Cell[], abroad: boolean, local: boolean): Row[] {
     // A row's total adds its cells' weights; adding accepted and authed
     // would count an inbound's authenticated connections twice.
     row.total += c.accepted > 0 ? c.accepted : c.authed
-    const col = `${c.nodeId}/${c.inbound}`
-    const have = row.cells.get(col)
-    if (have) {
-      have.accepted += c.accepted
-      have.authed += c.authed
-      have.failed += c.failed
-      have.earlyClose += c.earlyClose
-      have.refused = (have.refused ?? 0) + (c.refused ?? 0)
-      // Weighted by its samples: a UDP side with none must not halve the
-      // TCP side's round trip.
-      const n = have.rttN + c.rttN
-      have.rttMs = n > 0 ? (have.rttMs * have.rttN + c.rttMs * c.rttN) / n : 0
-      have.rttN = n
-      have.degraded = have.degraded || c.degraded
-    } else {
-      row.cells.set(col, { ...c })
-    }
+    addTo(row.cells, c)
   }
   return [...out.values()].toSorted((a, b) => b.total - a.total)
 }
@@ -236,31 +239,60 @@ const groups = computed<Group[]>(() => {
             : t('matrix.clientsIn', { c: countryName(k) }),
       abroad,
       local,
-      columns: columnsOf(list),
-      rows: rowsOf(list, abroad, local),
+      tables: [false, true]
+        .map((endpoints) => ({
+          endpoints,
+          list: list.filter((c) => endpointCell(c) === endpoints),
+        }))
+        .filter((x) => x.list.length)
+        .map((x) => ({
+          key: `${k}/${x.endpoints ? 'endpoints' : 'inbounds'}`,
+          endpoints: x.endpoints,
+          columns: columnsOf(x.list),
+          rows: rowsOf(x.list, abroad, local),
+        })),
     }
   })
 })
 
 const expanded = ref(new Set<string>())
-const shownRows = (g: Group) => (expanded.value.has(g.key) ? g.rows : g.rows.slice(0, 40))
-function expand(g: Group) {
-  expanded.value = new Set([...expanded.value, g.key])
+const shownRows = (tb: Table) => (expanded.value.has(tb.key) ? tb.rows : tb.rows.slice(0, 40))
+function expand(tb: Table) {
+  expanded.value = new Set([...expanded.value, tb.key])
 }
 
-function cellTitle(c: Cell) {
-  if (c.kind === 'endpoint')
-    return [t('matrix.handshakes', { n: num(c.authed) }), t('matrix.endpointNote')].join('\n')
-  return [
-    t('matrix.accepted', { n: num(c.accepted) }),
-    t('matrix.authed', { n: num(c.authed) }),
-    t('matrix.failed', { n: num(c.failed) }),
-    t('matrix.early', { p: pct(c.earlyClose, c.authed) }),
-    c.refused ? t('matrix.refused', { n: num(c.refused) }) : '',
-    c.rttMs ? t('matrix.rtt', { ms: num(c.rttMs) }) : '',
-  ]
-    .filter(Boolean)
-    .join('\n')
+const share = (c: Cell) =>
+  c.kind === 'endpoint'
+    ? t('matrix.handshakesShort', { n: num(c.authed) })
+    : pct(c.authed, c.accepted)
+
+function cellClass(g: Group, s?: Sum) {
+  if (!s) return 'empty'
+  if (g.local) return 'none'
+  const c = s.all
+  if (c.kind === 'endpoint') return c.degraded ? 'bad' : 'good'
+  return health(c.authed, c.accepted, c.degraded)
+}
+
+function cellTitle(s: Sum) {
+  const c = s.all
+  const lines =
+    c.kind === 'endpoint'
+      ? [t('matrix.handshakes', { n: num(c.authed) }), t('matrix.endpointNote')]
+      : [
+          t('matrix.accepted', { n: num(c.accepted) }),
+          t('matrix.authed', { n: num(c.authed) }),
+          t('matrix.failed', { n: num(c.failed) }),
+          t('matrix.early', { p: pct(c.earlyClose, c.authed) }),
+          c.refused ? t('matrix.refused', { n: num(c.refused) }) : '',
+          c.rttMs ? t('matrix.rtt', { ms: num(c.rttMs) }) : '',
+        ].filter(Boolean)
+  if (s.nodes.size > 1) {
+    lines.push('')
+    for (const [id, own] of [...s.nodes].toSorted(([a], [b]) => a - b))
+      lines.push(`${own.degraded ? '⚠ ' : ''}${nodeName(id)}: ${share(own)}`)
+  }
+  return lines.join('\n')
 }
 
 const feedSeverity = computed(() => {
@@ -355,11 +387,29 @@ const feedSeverity = computed(() => {
           :allow-empty="false"
         />
         <Select
+          v-if="nodeIds.length > 1"
+          :model-value="node"
+          :options="nodeChoices"
+          option-label="label"
+          option-value="value"
+          :aria-label="t('nodes.name')"
+          @update:model-value="picked = $event"
+        />
+        <Select
           v-model="network"
           :options="networkChoices"
           option-label="label"
           option-value="value"
           :aria-label="t('matrix.network')"
+        />
+        <Select
+          :model-value="naming"
+          :options="namingChoices"
+          option-label="label"
+          option-value="value"
+          :aria-label="t('matrix.naming.label')"
+          :title="t('matrix.naming.label')"
+          @update:model-value="setNaming"
         />
         <RemovedToggle :count="removed" />
         <Button
@@ -377,107 +427,107 @@ const feedSeverity = computed(() => {
     <section v-for="g in groups" :key="g.key" class="card stack">
       <h2>
         {{ g.title }}
-        <span class="muted small">· {{ t('matrix.rows', { n: num(g.rows.length) }) }}</span>
+        <span v-if="g.tables.length === 1 && !g.tables[0]!.endpoints" class="muted small"
+          >· {{ t('matrix.rows', { n: num(g.tables[0]!.rows.length) }) }}</span
+        >
       </h2>
       <p v-if="g.abroad && home.length" class="muted small">
         {{ t('matrix.abroadHint', { c: homeNames }) }}
       </p>
       <p v-if="g.local" class="muted small">{{ t('matrix.localHint') }}</p>
-      <div class="scroll">
-        <table class="matrix">
-          <thead>
-            <tr>
-              <th class="sticky">
-                {{
-                  g.local
-                    ? t('matrix.localRange')
-                    : by === 'region'
-                      ? g.abroad
-                        ? t('matrix.country')
-                        : t('matrix.region')
-                      : t('matrix.clientNetwork')
-                }}
-              </th>
-              <th v-for="c in g.columns" :key="c.key">
-                <div>{{ nodeName(c.nodeId) }}</div>
-                <div class="mono ltr muted small">{{ c.inbound }}</div>
-                <div
-                  v-if="remarkOf(c.nodeId, c.inbound)"
-                  class="remark small"
-                  dir="auto"
-                  :title="remarkOf(c.nodeId, c.inbound)"
+      <template v-for="tb in g.tables" :key="tb.key">
+        <h3 v-if="tb.endpoints || g.tables.length > 1">
+          {{ tb.endpoints ? t('matrix.endpoints') : t('matrix.inbounds') }}
+          <span class="muted small">· {{ t('matrix.rows', { n: num(tb.rows.length) }) }}</span>
+        </h3>
+        <div class="scroll">
+          <table class="matrix">
+            <thead>
+              <tr>
+                <th class="sticky">
+                  {{
+                    g.local
+                      ? t('matrix.localRange')
+                      : by === 'region'
+                        ? g.abroad
+                          ? t('matrix.country')
+                          : t('matrix.region')
+                        : t('matrix.clientNetwork')
+                  }}
+                </th>
+                <th
+                  v-for="c in tb.columns"
+                  :key="c.key"
+                  :title="inboundNames(node, c.inbound, 'all').join('\n')"
                 >
-                  {{ remarkOf(c.nodeId, c.inbound) }}
-                </div>
-                <Tag
-                  v-if="c.gone"
-                  severity="secondary"
-                  :value="t('removed.tag')"
-                  :title="t('removed.hint')"
-                />
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="r in shownRows(g)" :key="r.key">
-              <th class="sticky rowhead">
-                <div v-if="by === 'asn' && !g.local"><NetName :asn="r.asn" :org="r.org" /></div>
-                <div v-else>{{ r.label }}</div>
-                <div class="muted small">
-                  <template v-if="r.sub">{{ r.sub }} · </template>{{ num(r.total) }}
-                </div>
-              </th>
-              <td
-                v-for="c in g.columns"
-                :key="c.key"
-                :class="
-                  g.local && r.cells.get(c.key)
-                    ? 'none'
-                    : r.cells.get(c.key)
-                      ? r.cells.get(c.key)!.kind === 'endpoint'
-                        ? r.cells.get(c.key)!.degraded
-                          ? 'bad'
-                          : 'good'
-                        : health(
-                            r.cells.get(c.key)!.authed,
-                            r.cells.get(c.key)!.accepted,
-                            r.cells.get(c.key)!.degraded,
-                          )
-                      : 'empty'
-                "
-                :title="r.cells.get(c.key) ? cellTitle(r.cells.get(c.key)!) : ''"
-              >
-                <template v-if="r.cells.get(c.key)">
-                  <i v-if="r.cells.get(c.key)!.degraded" class="pi pi-exclamation-triangle" />
-                  <template v-if="r.cells.get(c.key)!.kind === 'endpoint'">
-                    {{ t('matrix.handshakesShort', { n: num(r.cells.get(c.key)!.authed) }) }}
-                  </template>
-                  <template v-else>
-                    {{ pct(r.cells.get(c.key)!.authed, r.cells.get(c.key)!.accepted) }}
-                  </template>
-                  <div v-if="r.cells.get(c.key)!.rttMs" class="small muted" dir="ltr">
-                    {{ num(r.cells.get(c.key)!.rttMs) }} ms
+                  <div
+                    v-for="(n, i) in inboundNames(node, c.inbound)"
+                    :key="i"
+                    :class="i ? 'name muted small' : 'name'"
+                    dir="auto"
+                  >
+                    {{ n }}
                   </div>
-                </template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <Button
-        v-if="g.rows.length > 40 && !expanded.has(g.key)"
-        :label="t('matrix.showAll', { n: g.rows.length })"
-        text
-        @click="expand(g)"
-      />
+                  <Tag
+                    v-if="c.gone"
+                    severity="secondary"
+                    :value="t('removed.tag')"
+                    :title="t('removed.hint')"
+                  />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in shownRows(tb)" :key="r.key">
+                <th class="sticky rowhead">
+                  <div v-if="by === 'asn' && !g.local"><NetName :asn="r.asn" :org="r.org" /></div>
+                  <div v-else>{{ r.label }}</div>
+                  <div class="muted small">
+                    <template v-if="r.sub">{{ r.sub }} · </template>{{ num(r.total) }}
+                  </div>
+                </th>
+                <td
+                  v-for="c in tb.columns"
+                  :key="c.key"
+                  :class="cellClass(g, r.cells.get(c.key))"
+                  :title="r.cells.has(c.key) ? cellTitle(r.cells.get(c.key)!) : ''"
+                >
+                  <template v-for="s in [r.cells.get(c.key)].filter((x) => !!x)" :key="c.key">
+                    <i v-if="s.all.degraded" class="pi pi-exclamation-triangle" />
+                    {{ share(s.all) }}
+                    <div v-if="s.nodes.size > 1 && s.all.degraded" class="small">
+                      {{
+                        t('matrix.badNodes', { n: num(degradedNodes(s)), total: num(s.nodes.size) })
+                      }}
+                    </div>
+                    <div v-if="s.all.rttMs" class="small muted" dir="ltr">
+                      {{ num(s.all.rttMs) }} ms
+                    </div>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <Button
+          v-if="tb.rows.length > 40 && !expanded.has(tb.key)"
+          :label="t('matrix.showAll', { n: tb.rows.length })"
+          text
+          @click="expand(tb)"
+        />
+      </template>
     </section>
   </div>
 </template>
 
 <style scoped>
 h1,
-h2 {
+h2,
+h3 {
   margin: 0;
+}
+h3 {
+  font-size: 1rem;
 }
 h2 {
   font-size: 1.1rem;
@@ -508,11 +558,13 @@ h2 {
 .matrix .rowhead {
   text-align: start;
 }
-.remark {
+.name {
   max-width: 14rem;
   margin-inline: auto;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.name.small {
   font-weight: normal;
 }
 .sticky {

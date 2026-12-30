@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { remarkOf } from '../inbounds'
+import { inboundNames } from '../inbounds'
 
-// An inbound by its tag, with the panel's remark after it when it has one.
+// An inbound by the name picked: its tag, remark or protocol, or all of them.
 const props = defineProps<{ node: number; tag: string; network?: string }>()
-const remark = computed(() => remarkOf(props.node, props.tag))
+const names = computed(() => inboundNames(props.node, props.tag))
+const every = computed(() => inboundNames(props.node, props.tag, 'all').join('\n'))
 </script>
 
 <template>
-  <span class="mono ltr">{{ tag }}{{ network ? '/' + network : '' }}</span>
-  <bdi v-if="remark" class="remark muted"> {{ remark }}</bdi>
+  <bdi class="mono" :title="every">{{ names[0] }}{{ network ? '/' + network : '' }}</bdi>
+  <bdi v-for="n in names.slice(1)" :key="n" class="more muted"> {{ n }}</bdi>
 </template>
 
 <style scoped>
 .mono {
   white-space: nowrap;
 }
-.remark {
+.more {
   margin-inline-start: 0.35rem;
 }
 </style>

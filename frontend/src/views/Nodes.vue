@@ -11,6 +11,7 @@ import InputNumber from 'primevue/inputnumber'
 import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import { api, type NodeInfo, type Override, type Shape, type TunnelOnNode } from '../api'
+import { plainRemark } from '../remark'
 import { num, when } from '../format'
 import { handshakeOnly } from '../shape'
 import NetName from '../components/NetName.vue'
@@ -139,7 +140,10 @@ const overridden = (n: NodeInfo) =>
               class="chip mono ltr"
               :title="shapeTitle(i)"
               >{{ i.tag
-              }}<bdi v-if="i.remark && i.remark !== i.tag" class="remark">{{ i.remark }}</bdi
+              }}<bdi
+                v-if="plainRemark(i.remark) && plainRemark(i.remark) !== i.tag"
+                class="remark"
+                >{{ plainRemark(i.remark) }}</bdi
               ><i v-if="i.kind === 'endpoint'" class="pi pi-shield small"
             /></span>
           </span>
